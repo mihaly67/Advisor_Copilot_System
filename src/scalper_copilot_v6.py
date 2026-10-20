@@ -16,23 +16,27 @@ from pathlib import Path
 from datetime import datetime
 warnings.filterwarnings('ignore')
 
-# ─── KONFIG ───
-INST = 'BTCUSD'
-DATA_DIR = Path('/data/LGBM_copilot/data/raw/BTCUSD')
-EXAM_DIR = Path('/data/LGBM_copilot/data/exam/BTCUSD')
-MODEL_DIR = Path('/data/LGBM_copilot/models/scalper')
-CHART_DIR = Path('/data/LGBM_copilot/charts')
+# ─── INSTRUMENT KONFIG (instrument_config.py-ból) ───
+# A INSTRUMENT env változó választja: BTCUSD (alapértelmezett) vagy XAUUSD.
+# Minden instrument-specifikus paraméter (DOLLAR_THR, PROFIT_MULT, STOP_MULT,
+# DATA_DIR, EXAM_DIR, MODEL_PREFIX) a instrument_config.py-ban van definiálva,
+# így a két instrument szigorúan el van választva — soha nem keverednek.
+# Használat: INSTRUMENT=XAUUSD python3 scalper_shap_v6.py
+from instrument_config import (
+    INSTRUMENT as INST,
+    NAME, DOLLAR_THR, PROFIT_MULT, STOP_MULT,
+    DATA_DIR, EXAM_DIR, MODEL_DIR, CHART_DIR,
+    TRAINING_FILE, EXAM_FILE, MODEL_PREFIX,
+)
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
 CHART_DIR.mkdir(parents=True, exist_ok=True)
 
-# v6 konfig — $0.5M dollár bár
-DOLLAR_THR = 500_000        # $0.5M — 9s/bar, ATR≈$17
+# v6 konfig — instrument-agnostic (nem függ az instrument-től)
+# HORIZON_SEC: triple barrier időhorizontok (sec). 2min/3min/5min.
 HORIZON_SEC = [120, 180, 300]  # v6.2: 2min, 3min, 5min (rangsor alapján)
 HORIZON_NAMES = {120:'2min', 180:'3min', 300:'5min'}
 # HORIZON_SEC = [20, 60, 120, 180, 240, 300] # v6.1: full 6-horizon
-PROFIT_MULT = 0.5           # PT = 0.5×ATR (reális 20s scalping)
-STOP_MULT = 0.3             # SL = 0.3×ATR (tight stop)
-CUSUM_THR = None             # auto
+CUSUM_THR = None             # auto (ret.std() * 0.5)
 N_FOLD = 5
 SEED = 42
 
@@ -407,7 +411,7 @@ def run_v6(train_path):
         for k in ['p_long','p_short','p_noise','signal','signal_raw']:
             preds[f'{k}_{hn}'] = r[k]
         preds[f'long_thr_{hn}'] = r['thr_L']; preds[f'short_thr_{hn}'] = r['thr_S']
-    pp = MODEL_DIR / f'BTCUSD_v6_preds_{ts_str}.csv'
+    pp = MODEL_DIR / f'{MODEL_PREFIX}_v6_preds_{ts_str}.csv'
     preds.to_csv(pp)
     
     # Summary
@@ -423,5 +427,5 @@ def run_v6(train_path):
     return all_res, preds, pp
 
 if __name__ == '__main__':
-    train_path = DATA_DIR / 'BTCUSD_training_tick.csv'
+    train_path = DATA_DIR / TRAINING_FILE
     run_v6(train_path)

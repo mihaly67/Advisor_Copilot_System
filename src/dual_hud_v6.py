@@ -15,9 +15,16 @@ import numpy as np
 from datetime import datetime, timedelta
 from pathlib import Path
 
+# ─── INSTRUMENT KONFIG (instrument_config.py-ból) ───
+# A INSTRUMENT env változó választja: BTCUSD (alapértelmezett) vagy XAUUSD.
+# Használat: INSTRUMENT=XAUUSD ./scalper_v6_start.sh start
+# A MT5_TZ_OFFSET, PRICE_INIT, copy_rates_from symbol instrument-specifikusak —
+# soha nem keverednek a két instrument között.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from instrument_config import INSTRUMENT, MT5_TZ_OFFSET, PRICE_INIT
 # MT5 szerver idő EEST (UTC+3), rendszer local CEST (UTC+2) → 1 óra eltolódás
 # A history_init.csv timestamp-jei szerver EEST szerintiek, a chart-on local CEST-et mutatunk
-MT5_TZ_OFFSET = 1  # szerver EEST → local CEST: -1 óra
+# MT5_TZ_OFFSET az instrument_config-ból jön (jelenleg mindkét instrument-nél 1 óra).
 
 # QtWebEngine GPU beállítások.
 # Alapértelmezés: hardveres gyorsítás BEKAPCSOLVA (P4000 OpenGL renderelés).
@@ -240,17 +247,17 @@ class DualPaneHUD(QMainWindow):
         # Pivot/Zigzag szintek — 6 vízszintes vonal (MT5 EA küldi res_micro..sup_ter)
         # Átlépéskor MT5 küld új értéket → horizontal_line.update() mozgatja a vonalat.
         # Micro (vékony, dotted) — sűrűn változik, zigzag szerű
-        self.res_micro_line = self.chart.horizontal_line(80000.0, color='#FF6B6B', width=1, style='dotted', text='R1')
-        self.sup_micro_line = self.chart.horizontal_line(80000.0, color='#6BFF6B', width=1, style='dotted', text='S1')
+        self.res_micro_line = self.chart.horizontal_line(PRICE_INIT, color='#FF6B6B', width=1, style='dotted', text='R1')
+        self.sup_micro_line = self.chart.horizontal_line(PRICE_INIT, color='#6BFF6B', width=1, style='dotted', text='S1')
         # Secondary (közepes, dashed) — ritkábban változik
-        self.res_sec_line = self.chart.horizontal_line(80000.0, color='#FF4444', width=1, style='dashed', text='R2')
-        self.sup_sec_line = self.chart.horizontal_line(80000.0, color='#44FF44', width=1, style='dashed', text='S2')
+        self.res_sec_line = self.chart.horizontal_line(PRICE_INIT, color='#FF4444', width=1, style='dashed', text='R2')
+        self.sup_sec_line = self.chart.horizontal_line(PRICE_INIT, color='#44FF44', width=1, style='dashed', text='S2')
         # Tertiary (vastag, solid) — ritkán változik, fő pivot szintek
-        self.res_ter_line = self.chart.horizontal_line(80000.0, color='maroon', width=2, style='solid', text='R3')
-        self.sup_ter_line = self.chart.horizontal_line(80000.0, color='darkolivegreen', width=2, style='solid', text='S3')
+        self.res_ter_line = self.chart.horizontal_line(PRICE_INIT, color='maroon', width=2, style='solid', text='R3')
+        self.sup_ter_line = self.chart.horizontal_line(PRICE_INIT, color='darkolivegreen', width=2, style='solid', text='S3')
 
         # === Bid/Ask line (royalblue dotted) ===
-        self.bid_line = self.chart.horizontal_line(80000.0, color='royalblue', width=1, style='dotted')
+        self.bid_line = self.chart.horizontal_line(PRICE_INIT, color='royalblue', width=1, style='dotted')
 
         # === POZÍCIÓ VONALAK (MT5 tényleges belépési árak) ===
         # Ezek a TE nyitott MT5 pozícióid belépési árai (pos_types/pos_prices).
@@ -328,7 +335,7 @@ class DualPaneHUD(QMainWindow):
             mt5 = MT5(host='127.0.0.1', port=18812)
             from datetime import datetime as _dt
             # 1500 M1 gyertya a jelen időponttól visszafelé (broker idő, UTC)
-            rates = mt5.copy_rates_from("BTCUSD", mt5.TIMEFRAME_M1, _dt.now(), 1500)
+            rates = mt5.copy_rates_from(INSTRUMENT, mt5.TIMEFRAME_M1, _dt.now(), 1500)
             mt5.shutdown()
             if rates is None or len(rates) == 0:
                 print(f"[HUD MT5] ⚠️ copy_rates_from üres válasz", flush=True)
@@ -646,7 +653,7 @@ class DualPaneHUD(QMainWindow):
         hurst = data.get('hurst', 0.5)
         trend_str = data.get('trend_str', 0.0)
         self.title_label.setText(
-            f"📊 BTCUSD Scalper v6 2min | ÁR: {price:.2f} | "
+            f"📊 {INSTRUMENT} Scalper v6 2min | ÁR: {price:.2f} | "
             f"Regime: {regime} | H={hurst:.2f} | TS={trend_str:.1f}")
 
         # Account info: balance, equity, P/L (MT5 EA küldi a TICK payload végén)

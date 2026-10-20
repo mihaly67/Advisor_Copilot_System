@@ -35,24 +35,35 @@ try:
 finally:
     sys.stdout = _old_stdout
 
-# ─── KONFIG ───
-MODEL_DIR = '/data/LGBM_copilot/models/scalper'
-LONG_MODEL = f'{MODEL_DIR}/BTCUSD_v6_long_2min_shap.txt'
-SHORT_MODEL = f'{MODEL_DIR}/BTCUSD_v6_short_2min_shap.txt'
+# ─── INSTRUMENT KONFIG (instrument_config.py-ból) ───
+# A INSTRUMENT env változó választja: BTCUSD (alapértelmezett) vagy XAUUSD.
+# Használat: INSTRUMENT=XAUUSD ./scalper_v6_start.sh start
+# A modellek (LONG_MODEL/SHORT_MODEL), DOLLAR_THR, MT5_TZ_OFFSET instrument-specifikusak —
+# soha nem keverednek a két instrument között (modellek prefix: BTCUSD_v6_* vagy XAUUSD_v6_*).
+from instrument_config import (
+    INSTRUMENT, MODEL_PREFIX, DOLLAR_THR, MT5_TZ_OFFSET,
+    MODEL_DIR as _MODEL_DIR_PATH,
+)
+MODEL_DIR = str(_MODEL_DIR_PATH)  # string a kompatibilitásért (f-string használat)
+
+# ─── BRIDGE KONFIG ───
+LONG_MODEL = f'{MODEL_DIR}/{MODEL_PREFIX}_v6_long_2min_shap.txt'
+SHORT_MODEL = f'{MODEL_DIR}/{MODEL_PREFIX}_v6_short_2min_shap.txt'
 TCP_HOST = '0.0.0.0'
 TCP_PORT = 5556          # Merkava EA InpDomBridgePort
 ZMQ_PORT = 5557          # HUD SUB port
-DOLLAR_THR = 500_000     # $0.5M dollar bars (v6 konstans)
 RING_BUFFER_SIZE = 250   # bar ring buffer (100+ rolling window a regime-hez)
 LONG_THR = 0.48          # fix threshold (preds CSV tipikus érték)
 SHORT_THR = 0.35         # fix threshold (preds CSV tipikus érték)
 MIN_BARS_FOR_PREDICT = 110  # minimum bar (rolling 100 + regime)
 FORMING_BAR_PREDICT_EVERY = 50  # hány tickenként predikáljunk a formálódó bar-on
 # EA által generált history_init.csv — 100 M1 bár (OnInit-ben írja)
+# Instrument-független: az EA _Symbol-t használ, tehát a chart symbol-jának
+# megfelelő M1 adatokat írja. Ha XAUUSD chart van, XAUUSD M1 adatok lesznek.
 HISTORY_INIT_PATH = '/home/Jules/.wine/drive_c/Program Files/MetaTrader 5 IC Markets EU/MQL5/Files/history_init.csv'
 # MT5 szerver idő EEST (UTC+3), rendszer local CEST (UTC+2) → 1 óra eltolódás
 # A timestamp-ek szerver EEST szerintiek, a chart-on local CEST-et mutatunk
-MT5_TZ_OFFSET = 1  # szerver EEST → local CEST: -1 óra
+# MT5_TZ_OFFSET az instrument_config-ból jön (jelenleg mindkét instrument-nél 1 óra).
 
 
 @contextlib.contextmanager

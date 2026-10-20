@@ -14,10 +14,19 @@ set -e
 VENV="/home/Jules/jules_venv"
 BRIDGE="/data/LGBM_copilot/src/scalper_v6_online_bridge.py"
 HUD="/data/LGBM_copilot/src/dual_hud_v6.py"
-BRIDGE_LOG="/tmp/scalper_v6_bridge.log"
-HUD_LOG="/tmp/scalper_v6_hud.log"
-BRIDGE_PID_FILE="/tmp/scalper_v6_bridge.pid"
-HUD_PID_FILE="/tmp/scalper_v6_hud.pid"
+# INSTRUMENT: BTCUSD (alapértelmezett) vagy XAUUSD — a bridge/HUD instrument választó.
+# A INSTRUMENT env változó határozza meg, melyik instrument modelljeit tölti be a
+# bridge (BTCUSD_v6_*_shap.txt vagy XAUUSD_v6_*_shap.txt) és melyik chart symbol-t
+# olvassa a HUD (copy_rates_from). Soha nem keverednek a két instrument modellek.
+# Használat: INSTRUMENT=XAUUSD ./scalper_v6_start.sh start
+: "${INSTRUMENT:=BTCUSD}"
+export INSTRUMENT  # a nohup python3 alá is átöröklődik
+# Instrument-specifikus log/PID fájlok (így a BTCUSD és XAUUSD bridge/HUD nem
+# írják felül egymás logját/PID-jét — ha véletlenül mindkettő futna).
+BRIDGE_LOG="/tmp/scalper_v6_bridge_${INSTRUMENT}.log"
+HUD_LOG="/tmp/scalper_v6_hud_${INSTRUMENT}.log"
+BRIDGE_PID_FILE="/tmp/scalper_v6_bridge_${INSTRUMENT}.pid"
+HUD_PID_FILE="/tmp/scalper_v6_hud_${INSTRUMENT}.pid"
 # TCP szerver port (Merkava EA InpDomBridgePort=5556, kliensként csatlakozik)
 # ZMQ PUB port 5557 (HUD SUB ide csatlakozik)
 
@@ -206,7 +215,7 @@ case "${1:-start}" in
         echo "Architektúra (ÉLŐ):"
         echo "  TCP port 5556 — Merkava EA csatlakozik ide (kliens)"
         echo "  ZMQ port 5557 — HUD SUB ide csatlakozik"
-        echo "  LGBM modellek: BTCUSD_v6_{long,short}_2min_shap.txt"
+        echo "  LGBM modellek: ${INSTRUMENT}_v6_{long,short}_2min_shap.txt (INSTRUMENT=$INSTRUMENT)"
         echo "  QT_QPA_PLATFORM=offscreen — láthatatlan HUD (debug)"
         exit 1
         ;;

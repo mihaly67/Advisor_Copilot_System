@@ -27,7 +27,8 @@ from scalper_copilot_v6 import (
     load_ticks, make_dollar_bars, build_features, label_tbm,
     cusum_filter, train_lgb, regime_filter,
     DATA_DIR, MODEL_DIR, CHART_DIR, DOLLAR_THR, HORIZON_SEC, HORIZON_NAMES,
-    PROFIT_MULT, STOP_MULT, CUSUM_THR, N_FOLD, SEED
+    PROFIT_MULT, STOP_MULT, CUSUM_THR, N_FOLD, SEED,
+    MODEL_PREFIX, TRAINING_FILE, INST,
 )
 
 # ─── KONFIG ───
@@ -80,7 +81,7 @@ def train_and_shap(bars, feat_df, feat_cols, regime, horizon_sec, horizon_name):
         models, auc_mean, aucs = train_lgb(fc, y_c, N_FOLD)
         model = models[-1]
         
-        model_path = MODEL_DIR / f'BTCUSD_v6_{side.lower()}_{horizon_name}_shap.txt'
+        model_path = MODEL_DIR / f'{MODEL_PREFIX}_v6_{side.lower()}_{horizon_name}_shap.txt'
         model.save_model(str(model_path))
         print(f"    Modell elmentve: {model_path.name} (AUC={auc_mean:.4f})")
         
@@ -461,8 +462,8 @@ def generate_contra_report(all_results, output_dir):
 if __name__ == '__main__':
     ts_total = datetime.now()
     
-    # 1. Adat előkészítés
-    train_path = DATA_DIR / 'BTCUSD_training_tick.csv'
+    # 1. Adat előkészítés (instrument-specifikus training CSV — INSTRUMENT env)
+    train_path = DATA_DIR / TRAINING_FILE
     bars, feat_df, feat_cols, regime = prepare_data(train_path)
     
     # 2. SHAP elemzés per horizon
