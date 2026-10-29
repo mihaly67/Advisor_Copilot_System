@@ -437,18 +437,22 @@ class TVChartStandalone(QMainWindow):
             self.chart.horizontal_line(0.0, color='firebrick', width=1, style='dashed', text=f'PS{i+1}')
             for i in range(15)
         ]
-        # Állapot-követés a pozíció/pending vonalakhoz.
-        # Nyomon követjük melyik index mutat jelenleg árat (aktív).
-        # Ha egy pozíció bezáródik (eltűnik a bridge listájából),
-        # a vonalát 0.0-ra állítjuk EGYSZER (elrejtés a képernyőn kívülre).
-        # Így: (a) bezárt pozíciók eltűnnek, (b) nem küldünk 120 felesleges
-        # 0.0 update-et minden tick-nél (IPC alacsony marad).
-        self._active_pos_long = set()
-        self._active_pos_short = set()
-        self._active_pend_limit_long = set()
-        self._active_pend_limit_short = set()
-        self._active_pend_stop_long = set()
-        self._active_pend_stop_short = set()
+        # Ár-változás követés (price cache) a pozíció/pending/bid/SR vonalakhoz.
+        # Csak akkor hívunk line.update()-et, ha az ár ténylegesen MEGVÁLTOZOTT.
+        # A belépési árak RÖGZÍTETTEK — nem változnak tick-ről tick-re.
+        # Korábban _sync_lines minden aktív pozíciót frissített minden tick-nél
+        # (még ha az ár nem is változott) → ~30,000 felesleges updatePoints JS
+        # hívás 27 perc alatt → Chromium JS halom felhalmozódás → Zygote halál.
+        # Most: price cache dict (index → utolsó küldött ár). Csak ár-változás =
+        # IPC. Belépési árak fixek → első megjelenítés után 0 update/tick.
+        self._pc_pos_long = {}
+        self._pc_pos_short = {}
+        self._pc_pend_limit_long = {}
+        self._pc_pend_limit_short = {}
+        self._pc_pend_stop_long = {}
+        self._pc_pend_stop_short = {}
+        self._pc_bid = 0.0
+        self._pc_sr = {}  # SR vonal key → utolsó ár
 
 
 
@@ -659,11 +663,14 @@ class TVChartStandalone(QMainWindow):
             # 2) Új bar detektálás (window._nBars auto-scroll)
             if prev_bar is not None and bar_time != prev_bar:
                 self.chart.run_script(f'window._nBars = window._nBars + 1;')
-            # 3) Bid vonal (csak ha van érték)
+            # 3) Bid vonal — csak ár-változás esetén (price cache)
             bid_val = data.get('bid', price)
             if bid_val and float(bid_val) > 0:
-                self.bid_line.update(float(bid_val))
-            # 4) Pivot/SR vonalak (max 6, csak ha van érték)
+                bv = float(bid_val)
+                if self._pc_bid != bv:
+                    self.bid_line.update(bv)
+                    self._pc_bid = bv
+            # 4) Pivot/SR vonalak — csak ár-változás esetén (price cache)
             for key, line in [('res_micro', self.res_micro_line),
                               ('sup_micro', self.sup_micro_line),
                               ('res_sec', self.res_sec_line),
@@ -672,39 +679,46 @@ class TVChartStandalone(QMainWindow):
                               ('sup_ter', self.sup_ter_line)]:
                 pv = data.get(key, 0.0)
                 if pv and float(pv) > 0:
-                    line.update(float(pv))
-            # 5-6) Pozíció + Pending vonalak — ÁLLAPOT-KÖVETÉS
-            # Ha egy pozíció bezáródik (eltűnik a bridge listájából), a vonalát
-            # 0.0-ra állítjuk EGYSZER (elrejtés a képernyőn kívülre = ár 0).
-            # Így nem maradnak "szellem" entry vonalak, de nem is küldünk
-            # 120 felesleges 0.0 update-et minden tick-nél (IPC alacsony marad).
-            def _sync_lines(lines, new_vals, active_set):
+                    pv = float(pv)
+                    if self._pc_sr.get(key) != pv:
+                        line.update(pv)
+                        self._pc_sr[key] = pv
+            # 5-6) Pozíció + Pending vonalak — ÁR-VÁLTOZÁS KÖVETÉS
+            # Csak akkor hívunk line.update()-et, ha az ár ténylegesen megváltozott.
+            # Belépési árak RÖGZÍTETTEK → első megjelenítés után 0 update/tick.
+            # Bezárult pozíció: ár → 0 = változás → elrejtés EGYSZER.
+            # Új pozíció: 0 → ár = változás → megjelenítés EGYSZER.
+            # Ez drasztikusan csökkenti a JS halom terhelést (27 perc crash → órák).
+            def _sync_lines(lines, new_vals, pc):
                 new_idx = set(range(len(new_vals)))
-                # Bezárult pozíciók elrejtése (csak egyszer, állapotváltozás!)
-                for i in active_set - new_idx:
-                    lines[i].update(0.0)
-                # Aktív pozíciók frissítése/megjelenítése
+                # Bezárult pozíciók elrejtése (csak ha eddig látható volt)
+                for i in list(pc.keys()):
+                    if i not in new_idx and pc[i] is not None:
+                        lines[i].update(0.0)
+                        pc[i] = None
+                # Aktív pozíciók: csak ár-változás esetén update
                 for i in new_idx:
-                    lines[i].update(new_vals[i])
-                active_set.clear()
-                active_set.update(new_idx)
+                    p = new_vals[i]
+                    if pc.get(i) != p:
+                        lines[i].update(p)
+                        pc[i] = p
 
             pos_types = data.get('pos_types', [0])
             pos_prices = data.get('pos_prices', [0.0])
             longs = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == 1 and pp > 0]
             shorts = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == -1 and pp > 0]
-            _sync_lines(self.pos_long_lines, longs, self._active_pos_long)
-            _sync_lines(self.pos_short_lines, shorts, self._active_pos_short)
+            _sync_lines(self.pos_long_lines, longs, self._pc_pos_long)
+            _sync_lines(self.pos_short_lines, shorts, self._pc_pos_short)
             pending_types = data.get('pending_types', [0])
             pending_prices = data.get('pending_prices', [0.0])
             pend_limit_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 2 and pp > 0]
             pend_limit_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 3 and pp > 0]
             pend_stop_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 4 and pp > 0]
             pend_stop_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 5 and pp > 0]
-            _sync_lines(self.pending_limit_long, pend_limit_long, self._active_pend_limit_long)
-            _sync_lines(self.pending_limit_short, pend_limit_short, self._active_pend_limit_short)
-            _sync_lines(self.pending_stop_long, pend_stop_long, self._active_pend_stop_long)
-            _sync_lines(self.pending_stop_short, pend_stop_short, self._active_pend_stop_short)
+            _sync_lines(self.pending_limit_long, pend_limit_long, self._pc_pend_limit_long)
+            _sync_lines(self.pending_limit_short, pend_limit_short, self._pc_pend_limit_short)
+            _sync_lines(self.pending_stop_long, pend_stop_long, self._pc_pend_stop_long)
+            _sync_lines(self.pending_stop_short, pend_stop_short, self._pc_pend_stop_short)
         self._prev_bar_time = bar_time
         # === END JS BATCH ===
 
