@@ -51,14 +51,8 @@ while true; do
         # Zygote crash → restart
         echo "$now" >> "$RESTART_FILE"
         now=$(date +%s)
-        echo "[$(date '+%H:%M:%S')] ⚠️ Zygote crash (exit 42) — auto-restart 5s múlva..."
-        # KRITIKUS: megöljük a maradék Chromium/QtWebEngine folyamatokat!
-        # A Python sys.exit(42) után a QtWebEngineProcess gyerekfolyamatok
-        # gyakran életben maradnak (zombie/örökölt shared memory + FD-k).
-        # Ezek felhalmozódnak → 2. crash után RAPID degradáció (26mp → 26mp).
-        # A pkill -9 + 5s várakozás biztosítja a tiszta Chromium környezetet.
-        pkill -9 -f QtWebEngineProcess 2>/dev/null
-        sleep 5
+        echo "[$(date '+%H:%M:%S')] ⚠️ Zygote crash (exit 42) — auto-restart 3s múlva..."
+        sleep 3
         continue
     elif [ "$rc" -eq 0 ]; then
         echo "[$(date '+%H:%M:%S')] ✅ TV Chart normál kilépés (exit 0)"
