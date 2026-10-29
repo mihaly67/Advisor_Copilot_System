@@ -71,6 +71,12 @@ class ZMQReceiverThread(QThread):
         self.host = host
         self.running = True
         self.last_msg_ts = 0.0  # utolsó üzenet ideje (watchdog-diagnosztikához)
+        # XAUUSD tick throttle: max 1 emit / throttle_s. A bridge minden
+        # tick-ben elküldi a teljes M1 OHLC-t → köztes tick-ek eldobása
+        # biztonságos (a következő feldolgozott tick friss OHLC-t hoz).
+        # BTCUSD: ritka tick → nincs throttle. XAUUSD: sűrű tick (~10/s)
+        # → 0.25s (4 emit/s) elég a vizuális frissítéshez, JS stabil.
+        self._throttle_s = float(os.environ.get('TV_CHART_THROTTLE', '0.25'))
 
     def run(self):
         context = zmq.Context()
@@ -85,6 +91,7 @@ class ZMQReceiverThread(QThread):
         socket.setsockopt(zmq.RCVTIMEO, 1000)
         print(f"[TV-Chart ZMQ] SUB csatlakozva → tcp://{self.host}:{self.port}", flush=True)
         self.msleep(500)
+        last_emit = 0.0  # throttle: utolsó emit ideje
         while self.running:
             latest = None
             try:
@@ -97,13 +104,19 @@ class ZMQReceiverThread(QThread):
             except Exception:
                 pass
             if latest:
-                try:
-                    payload = latest[4:] if latest.startswith("HUD ") else latest
-                    data = json.loads(payload)
-                    self.last_msg_ts = time.time()  # watchdog számára
-                    self.data_received.emit(data)
-                except (json.JSONDecodeError, ValueError) as e:
-                    print(f"[TV-Chart ZMQ] JSON hiba: {e}", flush=True)
+                self.last_msg_ts = time.time()  # watchdog számára (üzenet érkezett)
+                now = time.time()
+                if (now - last_emit) >= self._throttle_s:
+                    try:
+                        payload = latest[4:] if latest.startswith("HUD ") else latest
+                        data = json.loads(payload)
+                        self.data_received.emit(data)
+                        last_emit = now
+                    except (json.JSONDecodeError, ValueError) as e:
+                        print(f"[TV-Chart ZMQ] JSON hiba: {e}", flush=True)
+                # else: throttle drop — XAUUSD ~10 tick/s, max 4 emit/s elég
+                # a vizuális frissítéshez. A bridge teljes M1 OHLC-t küld →
+                # dropolt tick-ek nem veszítnek adatot. JS motor stabil marad.
             else:
                 self.msleep(50)
 
