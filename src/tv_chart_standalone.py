@@ -629,76 +629,67 @@ class TVChartStandalone(QMainWindow):
             bar_time, bar_ohlc, _ = self._tf_agg.add_bar(ts_str, m1_ohlc)
             candle_s = pd.Series({'time': bar_time, **bar_ohlc})
         candle_s.name = None
-        self.chart.update(candle_s)
+        # === JS BATCH BUFFER (gyökérok fix: ~128 IPC/tick → 1 IPC/tick) ===
+        # Korábban minden tick-nél ~128 külön runJavaScript IPC hívás történt
+        # (1 candle + 6 SR + 30+30 pozíció + 15×4 pending = 127 vonal).
+        # Ez okozta a ~10 perces Zygote crash-t (IPC sor telítődés).
+        # Megoldás: bulk_run context manager — összes JS EGY IPC hívásban.
+        # + skip 0.0: csak tényleges értékű vonalakat frissítünk (120 üres
+        #   vonal update-je elhagyva = hatalmas pazarlás volt).
         self.last_m1_time = ts_str
-
-        # Új bar detektálás (auto-scroll window._nBars)
         prev_bar = getattr(self, '_prev_bar_time', None)
-        if prev_bar is not None and bar_time != prev_bar:
-            _main_id = self.chart.id.replace('window.', '')
-            self.chart.run_script(f'window._nBars = window._nBars + 1;')
+        with self.bid_line.bulk_run:
+            # 1) Candle update (Python DataFrame azonnal, JS batched)
+            self.chart.update(candle_s)
+            # 2) Új bar detektálás (window._nBars auto-scroll)
+            if prev_bar is not None and bar_time != prev_bar:
+                self.chart.run_script(f'window._nBars = window._nBars + 1;')
+            # 3) Bid vonal (csak ha van érték)
+            bid_val = data.get('bid', price)
+            if bid_val and float(bid_val) > 0:
+                self.bid_line.update(float(bid_val))
+            # 4) Pivot/SR vonalak (max 6, csak ha van érték)
+            for key, line in [('res_micro', self.res_micro_line),
+                              ('sup_micro', self.sup_micro_line),
+                              ('res_sec', self.res_sec_line),
+                              ('sup_sec', self.sup_sec_line),
+                              ('res_ter', self.res_ter_line),
+                              ('sup_ter', self.sup_ter_line)]:
+                pv = data.get(key, 0.0)
+                if pv and float(pv) > 0:
+                    line.update(float(pv))
+            # 5) Pozíció vonalak (SKIP 0.0 — csak tényleges belépés!)
+            pos_types = data.get('pos_types', [0])
+            pos_prices = data.get('pos_prices', [0.0])
+            longs = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == 1 and pp > 0]
+            shorts = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == -1 and pp > 0]
+            for i, line in enumerate(self.pos_long_lines):
+                if i < len(longs) and longs[i] > 0:
+                    line.update(longs[i])
+            for i, line in enumerate(self.pos_short_lines):
+                if i < len(shorts) and shorts[i] > 0:
+                    line.update(shorts[i])
+            # 6) Pending order vonalak (SKIP 0.0 — csak tényleges pending!)
+            pending_types = data.get('pending_types', [0])
+            pending_prices = data.get('pending_prices', [0.0])
+            pend_limit_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 2 and pp > 0]
+            pend_limit_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 3 and pp > 0]
+            pend_stop_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 4 and pp > 0]
+            pend_stop_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 5 and pp > 0]
+            for i, line in enumerate(self.pending_limit_long):
+                if i < len(pend_limit_long) and pend_limit_long[i] > 0:
+                    line.update(pend_limit_long[i])
+            for i, line in enumerate(self.pending_limit_short):
+                if i < len(pend_limit_short) and pend_limit_short[i] > 0:
+                    line.update(pend_limit_short[i])
+            for i, line in enumerate(self.pending_stop_long):
+                if i < len(pend_stop_long) and pend_stop_long[i] > 0:
+                    line.update(pend_stop_long[i])
+            for i, line in enumerate(self.pending_stop_short):
+                if i < len(pend_stop_short) and pend_stop_short[i] > 0:
+                    line.update(pend_stop_short[i])
         self._prev_bar_time = bar_time
-
-        # === BID VONAL frissítése ===
-        bid_val = data.get('bid', price)
-        if bid_val and float(bid_val) > 0:
-            self.bid_line.update(float(bid_val))
-
-        # === PIVOT/ZIGZAG VONALAK frissítése (6 vonal) ===
-        for key, line in [('res_micro', self.res_micro_line),
-                          ('sup_micro', self.sup_micro_line),
-                          ('res_sec', self.res_sec_line),
-                          ('sup_sec', self.sup_sec_line),
-                          ('res_ter', self.res_ter_line),
-                          ('sup_ter', self.sup_ter_line)]:
-            pv = data.get(key, 0.0)
-            if pv and float(pv) > 0:
-                line.update(float(pv))
-
-        # === POZÍCIÓ VONALAK (E — tényleges belépési árak) ===
-        pos_types = data.get('pos_types', [0])
-        pos_prices = data.get('pos_prices', [0.0])
-        longs = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == 1 and pp > 0]
-        shorts = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == -1 and pp > 0]
-        for i, line in enumerate(self.pos_long_lines):
-            try:
-                line.update(longs[i] if i < len(longs) else 0.0)
-            except Exception:
-                pass
-        for i, line in enumerate(self.pos_short_lines):
-            try:
-                line.update(shorts[i] if i < len(shorts) else 0.0)
-            except Exception:
-                pass
-        # === PENDING ORDER VONALAK frissítése ===
-        # PG = pending limit (BUY_LIMIT=2, SELL_LIMIT=3)
-        # PS = pending stop (BUY_STOP=4, SELL_STOP=5)
-        pending_types = data.get('pending_types', [0])
-        pending_prices = data.get('pending_prices', [0.0])
-        pend_limit_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 2 and pp > 0]
-        pend_limit_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 3 and pp > 0]
-        pend_stop_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 4 and pp > 0]
-        pend_stop_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 5 and pp > 0]
-        for i, line in enumerate(self.pending_limit_long):
-            try:
-                line.update(pend_limit_long[i] if i < len(pend_limit_long) else 0.0)
-            except Exception:
-                pass
-        for i, line in enumerate(self.pending_limit_short):
-            try:
-                line.update(pend_limit_short[i] if i < len(pend_limit_short) else 0.0)
-            except Exception:
-                pass
-        for i, line in enumerate(self.pending_stop_long):
-            try:
-                line.update(pend_stop_long[i] if i < len(pend_stop_long) else 0.0)
-            except Exception:
-                pass
-        for i, line in enumerate(self.pending_stop_short):
-            try:
-                line.update(pend_stop_short[i] if i < len(pend_stop_short) else 0.0)
-            except Exception:
-                pass
+        # === END JS BATCH ===
 
 
 
