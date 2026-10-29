@@ -127,11 +127,20 @@ start_tvchart() {
 stop_tvchart() {
     if is_tvchart_running; then
         local pid=$(cat "$TVCHART_PID_FILE")
-        echo "⏹️  TV Chart leállítása (PID $pid)..."
+        echo "⏹️  TV Chart leállítása (runner PID $pid)..."
+        # 1) A PID fájl a runner bash PID-jét tartalmazza. A runner
+        #    elindítja a python3 tv_chart_standalone.py-t (gyerek folyamat).
+        #    Kill-eljük a teljes folyamatfát: runner + python + renderer.
+        pkill -f 'tv_chart_runner.sh' 2>/dev/null || true
+        pkill -f 'tv_chart_standalone.py' 2>/dev/null || true
+        # Csak a tv_chart-hez tartozó QtWebEngineProcess-t öljük meg
+        # (NE az összeset — az VS Code/Vivaldi renderer-eit is megölné!)
+        pkill -f 'QtWebEngineProcess.*tv_chart_standalone' 2>/dev/null || true
         kill "$pid" 2>/dev/null || true
         sleep 2
         kill -9 "$pid" 2>/dev/null || true
-        pkill -f 'QtWebEngineProcess' 2>/dev/null || true
+        # Biztonsági takarítás: árva python gyerek ha maradt
+        pkill -9 -f 'tv_chart_standalone.py' 2>/dev/null || true
         rm -f "$TVCHART_PID_FILE"
         echo "   ✅ TV Chart leállt"
     else
