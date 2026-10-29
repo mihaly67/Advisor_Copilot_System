@@ -29,10 +29,13 @@ fi
 
 restart_count=0
 while true; do
-    # Számoljuk a restart-okat az ablakon belül
-    restart_count=$(wc -l < "$RESTART_FILE" 2>/dev/null || echo 0)
-    # Üres sorok szűrése
-    restart_count=$(grep -c '.' "$RESTART_FILE" 2>/dev/null || echo 0)
+    # Számoljuk a restart-okat az ablakon belül (nem üres sorok)
+    if [ -f "$RESTART_FILE" ]; then
+        restart_count=$(grep -c '.' "$RESTART_FILE" 2>/dev/null)
+        restart_count=${restart_count:-0}
+    else
+        restart_count=0
+    fi
 
     if [ "$restart_count" -ge "$MAX_RESTARTS" ]; then
         echo "[$(date '+%H:%M:%S')] ❌ TÚL SOK RESTART ($restart_count / $MAX_RESTARTS in $WINDOW_SECS s) — leállás."

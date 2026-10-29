@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Scalper V6 HUD
+Comment=Dual HUD v6 + Online Bridge (Inditas/Leallas/Statusz valaszto)
+Exec=/bin/bash /data/LGBM_copilot/scalper_v6_launcher.sh
+Icon=utilities-terminal
+Terminal=false
+Categories=Office;
+
