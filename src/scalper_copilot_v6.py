@@ -35,6 +35,7 @@ CHART_DIR.mkdir(parents=True, exist_ok=True)
 # HORIZON_SEC: triple barrier időhorizontok (sec). 2min/3min/5min.
 HORIZON_SEC = [120, 180, 300]  # v6.2: 2min, 3min, 5min (rangsor alapján)
 HORIZON_NAMES = {120:'2min', 180:'3min', 300:'5min'}
+# HORIZON_SEC = [60, 120, 180, 300]  # v6.3: 1min, 2min, 3min, 5min (chart generalashoz)
 # HORIZON_SEC = [20, 60, 120, 180, 240, 300] # v6.1: full 6-horizon
 CUSUM_THR = None             # auto (ret.std() * 0.5)
 N_FOLD = 5

@@ -35,6 +35,14 @@ try:
 finally:
     sys.stdout = _old_stdout
 
+# HMM anomália detektor (opcionális — ha a modell létezik, anomáliát jelez)
+# Ha a modell nem található, a bridge továbbra is működik (csak LGBM predict)
+try:
+    from hmm_anomaly_detector import HMMAnomalyDetector
+except Exception as _e:
+    HMMAnomalyDetector = None
+    print(f"[Bridge] HMM detektor nem elérhető (opcionális): {_e}", flush=True)
+
 # ─── INSTRUMENT KONFIG (instrument_config.py-ból) ───
 # A INSTRUMENT env változó választja: BTCUSD (alapértelmezett) vagy XAUUSD.
 # Használat: INSTRUMENT=XAUUSD ./scalper_v6_start.sh start
@@ -53,8 +61,8 @@ TCP_HOST = '0.0.0.0'
 TCP_PORT = 5556          # Merkava EA InpDomBridgePort
 ZMQ_PORT = 5557          # HUD SUB port
 RING_BUFFER_SIZE = 250   # bar ring buffer (100+ rolling window a regime-hez)
-LONG_THR = 0.48          # fix threshold (preds CSV tipikus érték)
-SHORT_THR = 0.35         # fix threshold (preds CSV tipikus érték)
+LONG_THR = 0.45          # fix threshold (XAUUSD 2min küszöbanalízis: 0.45 optimális)
+SHORT_THR = 0.45         # fix threshold (XAUUSD 2min küszöbanalízis: 0.45 optimális)
 MIN_BARS_FOR_PREDICT = 110  # minimum bar (rolling 100 + regime)
 FORMING_BAR_PREDICT_EVERY = 50  # hány tickenként predikáljunk a formálódó bar-on
 # EA által generált history_init.csv — 100 M1 bár (OnInit-ben írja)
@@ -212,6 +220,20 @@ class V6LivePredictor:
         self.model_long = lgb.Booster(model_file=LONG_MODEL)
         self.model_short = lgb.Booster(model_file=SHORT_MODEL)
         print(f"[Bridge] ✅ Models loaded: long={os.path.basename(LONG_MODEL)}, short={os.path.basename(SHORT_MODEL)}", flush=True)
+        # HMM anomália detektor (opcionális — ha a modell létezik)
+        self.hmm_detector = None
+        if HMMAnomalyDetector is not None:
+            try:
+                self.hmm_detector = HMMAnomalyDetector()
+                print(f"[Bridge] ✅ HMM anomália detektor aktív", flush=True)
+            except FileNotFoundError:
+                print(f"[Bridge] HMM modell nem található — anomália detekció kikapcsolva (futtasd: python3 hmm_train.py)", flush=True)
+        # HMM ritkítás: bar-szám + volatilitás alapú trigger
+        # (alapból minden bar-zárásnál futna ~7 tickenként — túl gyakori a felhasználónak)
+        self._hmm_bar_count = 0
+        self._last_hmm_close = None
+        self._hmm_every_n_bars = 3        # minimum 3 bar az HMM detekciók között (~21 tick)
+        self._hmm_vol_trigger = 0.0005    # 0.05% ármozgás → azonnali HMM (volatilitás trigger)
 
     def predict(self, bars_df):
         """Predict on the last bar. Returns dict or None."""
@@ -249,9 +271,71 @@ class V6LivePredictor:
                 elif is_contra and trend_str > 1.5:
                     if sig == 1 and pL < LONG_THR + 0.08: sig = 0
                     elif sig == -1 and pS < SHORT_THR + 0.08: sig = 0
-            return {'p_long': pL, 'p_short': pS, 'p_noise': pN, 'signal': sig,
-                    'long_thr': LONG_THR, 'short_thr': SHORT_THR, 'regime': regime_val,
-                    'hurst': hurst, 'trend_str': trend_str, 'trend_dir': trend_dir}
+            # HMM anomália detekció — RITKÍTVA: bar-szám + volatilitás trigger
+            # Bar-zárásnál és minden 50. tick-nél is predict() hívódik, de az HMM csak:
+            #   1) Minden N. bar-zárásnál (alapból 3 = ~21 tickenként, nem ~7)
+            #   2) Vagy ha az ár >0.05%-ot mozgott az utolsó HMM óta (volatilitás trigger)
+            hmm_result = None
+            self._hmm_bar_count += 1
+            _run_hmm = False
+            if self.hmm_detector is not None and len(feat_df) >= self.hmm_detector.window:
+                # 1) Bar-szám alapú ritkítás
+                if self._hmm_bar_count >= self._hmm_every_n_bars:
+                    _run_hmm = True
+                # 2) Volatilitás trigger — jelentős ármozgás → azznali HMM
+                _last_close = float(bars_df['close'].iloc[-1])
+                if self._last_hmm_close is not None:
+                    _price_move = abs(_last_close / self._last_hmm_close - 1)
+                    if _price_move > self._hmm_vol_trigger:
+                        _run_hmm = True
+            if _run_hmm:
+                try:
+                    hmm_result = self.hmm_detector.detect(feat_df)
+                except Exception as hmm_e:
+                    print(f"[Bridge] HMM detect hiba: {hmm_e}", flush=True)
+                self._hmm_bar_count = 0
+                self._last_hmm_close = float(bars_df['close'].iloc[-1])
+            result = {'p_long': pL, 'p_short': pS, 'p_noise': pN, 'signal': sig,
+                      'long_thr': LONG_THR, 'short_thr': SHORT_THR, 'regime': regime_val,
+                      'hurst': hurst, 'trend_str': trend_str, 'trend_dir': trend_dir}
+            if hmm_result:
+                result['hmm_state'] = hmm_result['hmm_state']
+                result['hmm_state_name'] = hmm_result['hmm_state_name']
+                result['hmm_ll'] = hmm_result['log_likelihood']
+                result['hmm_score'] = hmm_result['anomaly_score']
+                result['hmm_level'] = hmm_result['anomaly_level']
+                result['hmm_type'] = hmm_result['anomaly_type']
+                result['hmm_confidence'] = hmm_result['state_confidence']
+                # ÚJ HMM mezők (gazdagabb kihasználás — 9 új metrika)
+                result['hmm_entropy'] = hmm_result.get('posterior_entropy', 0.0)
+                result['hmm_entropy_norm'] = hmm_result.get('entropy_norm', 0.0)
+                result['hmm_kl'] = hmm_result.get('kl_stationary', 0.0)
+                result['hmm_surprise'] = hmm_result.get('bayesian_surprise', 0.0)
+                result['hmm_ret_1'] = hmm_result.get('expected_return_1', 0.0)
+                result['hmm_ret_5'] = hmm_result.get('expected_return_5', 0.0)
+                result['hmm_duration'] = hmm_result.get('expected_duration', 0.0)
+                result['hmm_rare_trans'] = bool(hmm_result.get('rare_transition', False))
+                result['hmm_vol'] = hmm_result.get('state_volatility', 0.0)
+                result['hmm_trend_str'] = hmm_result.get('trend_strength', 0.0)
+                result['hmm_trend_dir'] = hmm_result.get('trend_direction', 0)
+                result['hmm_alt_state'] = hmm_result.get('alt_state', -1)
+                result['hmm_alt_name'] = hmm_result.get('alt_state_name', '---')
+                result['hmm_alt_prob'] = hmm_result.get('alt_state_prob', 0.0)
+                # FOLYAMAT DINAMIKA (dq/dt) — új 6 mező
+                result['hmm_dq_speed'] = hmm_result.get('dq_speed', 0.0)
+                result['hmm_dq_dir'] = hmm_result.get('dq_direction', [])
+                result['hmm_is_building'] = bool(hmm_result.get('is_building', False))
+                result['hmm_is_dissolving'] = bool(hmm_result.get('is_dissolving', False))
+                result['hmm_is_interrupted'] = bool(hmm_result.get('is_interrupted', False))
+                result['hmm_posterior'] = hmm_result.get('posterior_gamma', [])
+                # ÚJ: Sankey-hez (Tab 4) — átmenet mátrix + stacionárius eloszlás
+                result['hmm_transmat'] = hmm_result.get('transmat', [])
+                result['hmm_stationary'] = hmm_result.get('stationary_dist', [])
+                # ÚJ: anomália kaszkád komponensek (Tab 3 vizualizációhoz)
+                result['hmm_score_ll'] = float(hmm_result.get('score_ll', 0.0))
+                result['hmm_score_trans'] = float(hmm_result.get('score_trans', 0.0))
+                result['hmm_score_osc'] = float(hmm_result.get('score_osc', 0.0))
+            return result
         except Exception as e:
             print(f"[Bridge] ⚠️ predict error: {e}", flush=True)
             return None
@@ -349,22 +433,28 @@ class TCPServerThread(threading.Thread):
                 ap2 = float(parts[12]) if len(parts) > 12 else 0.0
                 bp1 = float(parts[13]) if len(parts) > 13 else 0.0
                 bp2 = float(parts[14]) if len(parts) > 14 else 0.0
-                # Pivot/ZigZag
+                # Pivot/ZigZag (v3.0 EA küldi: NavSystem pivot szintek)
                 res_mic = float(parts[15]) if len(parts) > 15 else 0.0
                 sup_mic = float(parts[16]) if len(parts) > 16 else 0.0
                 res_sec = float(parts[17]) if len(parts) > 17 else 0.0
                 sup_sec = float(parts[18]) if len(parts) > 18 else 0.0
                 res_ter = float(parts[19]) if len(parts) > 19 else 0.0
                 sup_ter = float(parts[20]) if len(parts) > 20 else 0.0
-                # Account info (balance, equity) — v3.0 EA küldi a payload végén
+                # Account info (v3.0 EA küldi a payload végén)
                 balance = float(parts[21]) if len(parts) > 21 else 0.0
                 equity = float(parts[22]) if len(parts) > 22 else 0.0
+                # Pending orders (v3.1 EA küldi külön mezőként a payload végén)
+                pending_types = [int(x) for x in parts[23].split(',')] if len(parts) > 23 and parts[23] != '0' else [0]
+                pending_prices = [float(x) for x in parts[24].split(',')] if len(parts) > 24 and parts[24] != '0.0' else [0.0]
+                pending_sl = [float(x) for x in parts[25].split(',')] if len(parts) > 25 and parts[25] != '0.0' else [0.0]
+                pending_tp = [float(x) for x in parts[26].split(',')] if len(parts) > 26 and parts[26] != '0.0' else [0.0]
                 self.tick_count += 1
                 if self.on_tick_callback:
                     self.on_tick_callback(time_msc, price, bid, ask,
                         pos_types, pos_prices, pos_profit,
                         res_mic, sup_mic, res_sec, sup_sec, res_ter, sup_ter,
-                        balance, equity)
+                        balance, equity,
+                        pending_types, pending_prices, pending_sl, pending_tp)
             except (ValueError, IndexError):
                 pass
             return
@@ -424,7 +514,7 @@ def load_history_init():
         return None
 
 
-def build_msg(m1_ts_str, m1_candle, price, prediction, bid=None, ask=None, pos_types=None, pos_prices=None, pos_profit=0.0, res_mic=0.0, sup_mic=0.0, res_sec=0.0, sup_sec=0.0, res_ter=0.0, sup_ter=0.0, balance=0.0, equity=0.0):
+def build_msg(m1_ts_str, m1_candle, price, prediction, bid=None, ask=None, pos_types=None, pos_prices=None, pos_profit=0.0, res_mic=0.0, sup_mic=0.0, res_sec=0.0, sup_sec=0.0, res_ter=0.0, sup_ter=0.0, balance=0.0, equity=0.0, pending_types=None, pending_prices=None, pending_sl=None, pending_tp=None):
     """Build the ZMQ JSON message for the HUD (normal + flip).
 
     m1_ts_str: M1 perc time ('YYYY-MM-DD HH:MM:SS') — a HUD chart time-ja
@@ -432,6 +522,7 @@ def build_msg(m1_ts_str, m1_candle, price, prediction, bid=None, ask=None, pos_t
     bid/ask: a tick bid/ask árak (a HUD bid_line-hoz)
     """
     msg = {'timestamp': m1_ts_str, 'ts': m1_ts_str, 'price': price,
+           'symbol': INSTRUMENT,
            'open': m1_candle['open'],
            'high': m1_candle['high'],
            'low': m1_candle['low'],
@@ -443,7 +534,9 @@ def build_msg(m1_ts_str, m1_candle, price, prediction, bid=None, ask=None, pos_t
            'balance': balance, 'equity': equity,
            'res_micro': res_mic, 'sup_micro': sup_mic,
            'res_sec': res_sec, 'sup_sec': sup_sec,
-           'res_ter': res_ter, 'sup_ter': sup_ter}
+           'res_ter': res_ter, 'sup_ter': sup_ter,
+            'pending_types': pending_types or [0], 'pending_prices': pending_prices or [0.0],
+            'pending_sl': pending_sl or [0.0], 'pending_tp': pending_tp or [0.0]}
     if prediction:
         msg['p_long'] = prediction['p_long']
         msg['p_short'] = prediction['p_short']
@@ -462,12 +555,66 @@ def build_msg(m1_ts_str, m1_candle, price, prediction, bid=None, ask=None, pos_t
         msg['signal_flip'] = -prediction['signal']
         msg['long_thr_flip'] = prediction['short_thr']
         msg['short_thr_flip'] = prediction['long_thr']
+        # HMM anomália mezők (opcionális — prediction.get, ha nincs HMM)
+        msg['hmm_state'] = prediction.get('hmm_state', -1)
+        msg['hmm_state_name'] = prediction.get('hmm_state_name', '---')
+        msg['hmm_ll'] = prediction.get('hmm_ll', 0.0)
+        msg['hmm_score'] = prediction.get('hmm_score', 0.0)
+        msg['hmm_level'] = prediction.get('hmm_level', 'normal')
+        msg['hmm_type'] = prediction.get('hmm_type', 'none')
+        msg['hmm_confidence'] = prediction.get('hmm_confidence', 0.0)
+        # ÚJ HMM mezők — gazdagabb metrikák (9 új)
+        msg['hmm_entropy'] = prediction.get('hmm_entropy', 0.0)
+        msg['hmm_entropy_norm'] = prediction.get('hmm_entropy_norm', 0.0)
+        msg['hmm_kl'] = prediction.get('hmm_kl', 0.0)
+        msg['hmm_surprise'] = prediction.get('hmm_surprise', 0.0)
+        msg['hmm_ret_1'] = prediction.get('hmm_ret_1', 0.0)
+        msg['hmm_ret_5'] = prediction.get('hmm_ret_5', 0.0)
+        msg['hmm_duration'] = prediction.get('hmm_duration', 0.0)
+        msg['hmm_rare_trans'] = bool(prediction.get('hmm_rare_trans', False))
+        msg['hmm_vol'] = prediction.get('hmm_vol', 0.0)
+        msg['hmm_trend_str'] = prediction.get('hmm_trend_str', 0.0)
+        msg['hmm_trend_dir'] = prediction.get('hmm_trend_dir', 0)
+        msg['hmm_alt_state'] = prediction.get('hmm_alt_state', -1)
+        msg['hmm_alt_name'] = prediction.get('hmm_alt_name', '---')
+        msg['hmm_alt_prob'] = prediction.get('hmm_alt_prob', 0.0)
+        # FOLYAMAT DINAMIKA (dq/dt) — új 6 mező
+        msg['hmm_dq_speed'] = prediction.get('hmm_dq_speed', 0.0)
+        msg['hmm_dq_dir'] = prediction.get('hmm_dq_dir', [])
+        msg['hmm_is_building'] = bool(prediction.get('hmm_is_building', False))
+        msg['hmm_is_dissolving'] = bool(prediction.get('hmm_is_dissolving', False))
+        msg['hmm_is_interrupted'] = bool(prediction.get('hmm_is_interrupted', False))
+        msg['hmm_posterior'] = prediction.get('hmm_posterior', [])
+        # ÚJ: Sankey-hez (Tab 4) — átmenet mátrix + stacionárius eloszlás
+        msg['hmm_transmat'] = prediction.get('hmm_transmat', [])
+        msg['hmm_stationary'] = prediction.get('hmm_stationary', [])
+        # ÚJ: anomália kaszkád komponensek (Tab 3 vizualizációhoz)
+        msg['hmm_score_ll'] = prediction.get('hmm_score_ll', 0.0)
+        msg['hmm_score_trans'] = prediction.get('hmm_score_trans', 0.0)
+        msg['hmm_score_osc'] = prediction.get('hmm_score_osc', 0.0)
     else:
         msg.update({'p_long': 0.0, 'p_short': 0.0, 'p_noise': 0.0, 'signal': 0,
                    'long_thr': LONG_THR, 'short_thr': SHORT_THR,
                    'regime': 'neutral', 'hurst': 0.5, 'trend_str': 0.0, 'trend_dir': 0,
                    'p_long_flip': 0.0, 'p_short_flip': 0.0, 'p_noise_flip': 0.0,
-                   'signal_flip': 0, 'long_thr_flip': SHORT_THR, 'short_thr_flip': LONG_THR})
+                   'signal_flip': 0, 'long_thr_flip': SHORT_THR, 'short_thr_flip': LONG_THR,
+                   'hmm_state': -1, 'hmm_state_name': '---', 'hmm_ll': 0.0,
+                   'hmm_score': 0.0, 'hmm_level': 'normal', 'hmm_type': 'none',
+                   'hmm_confidence': 0.0,
+                   # ÚJ HMM mezők default (no-prediction / insufficient_data)
+                   'hmm_entropy': 0.0, 'hmm_entropy_norm': 0.0, 'hmm_kl': 0.0,
+                   'hmm_surprise': 0.0, 'hmm_ret_1': 0.0, 'hmm_ret_5': 0.0,
+                   'hmm_duration': 0.0, 'hmm_rare_trans': False, 'hmm_vol': 0.0,
+                   'hmm_trend_str': 0.0, 'hmm_trend_dir': 0,
+                   'hmm_alt_state': -1, 'hmm_alt_name': '---', 'hmm_alt_prob': 0.0,
+                   # FOLYAMAT DINAMIKA (dq/dt) — default (no-prediction)
+                   'hmm_dq_speed': 0.0, 'hmm_dq_dir': [], 'hmm_is_building': False,
+                   'hmm_is_dissolving': False, 'hmm_is_interrupted': False,
+                   'hmm_posterior': [],
+                   # ÚJ: anomália kaszkád default (no-prediction)
+                   'hmm_score_ll': 0.0, 'hmm_score_trans': 0.0, 'hmm_score_osc': 0.0,
+                   # ÚJ: Sankey default (no-prediction)
+                   'hmm_transmat': [], 'hmm_stationary': []})
     return msg
 
 
@@ -475,7 +622,12 @@ def main():
     print("=" * 60, flush=True)
     print("SCALPER V6 ONLINE BRIDGE — TCP szerver + LGBM élő predikció", flush=True)
     print("=" * 60, flush=True)
-    predictor = V6LivePredictor()
+    try:
+        predictor = V6LivePredictor()
+    except Exception as e:
+        print(f"[Bridge] ⚠️ LGBM modellek nem elérhetők: {e}", flush=True)
+        print(f"[Bridge] ⚠️ Bridge fut predikció NÉLKÜL — csak adattovábbítás (chart + S/R + pozíciók)", flush=True)
+        predictor = None
     aggregator = DollarBarAggregator()      # $0.5M dollar bars (v6 predikcióhoz)
     m1_aggregator = M1BarAggregator()       # M1 gyertyák (MT5 chart másolat a HUD-nak)
     ctx = zmq.Context()
@@ -484,7 +636,7 @@ def main():
     print(f"[Bridge] ZMQ PUB figyel: tcp://*:{ZMQ_PORT}", flush=True)
     tick_count = [0]; bar_count = [0]
 
-    def on_tick(ts_ms, price, bid, ask, pos_types, pos_prices, pos_profit, res_mic, sup_mic, res_sec, sup_sec, res_ter, sup_ter, balance=0.0, equity=0.0):
+    def on_tick(ts_ms, price, bid, ask, pos_types, pos_prices, pos_profit, res_mic, sup_mic, res_sec, sup_sec, res_ter, sup_ter, balance=0.0, equity=0.0, pending_types=None, pending_prices=None, pending_sl=None, pending_tp=None):
         tick_count[0] += 1
         # M1 gyertya aggregáció (MT5 chart másolat) — MINDEN tick-re
         m1_ts_str, m1_candle = m1_aggregator.add_tick(ts_ms, price)
@@ -494,14 +646,14 @@ def main():
         if closed_bar is not None:
             bar_count[0] += 1
             bars_df = aggregator.get_bars_df()
-            if bars_df is not None and len(bars_df) >= MIN_BARS_FOR_PREDICT:
+            if predictor is not None and bars_df is not None and len(bars_df) >= MIN_BARS_FOR_PREDICT:
                 prediction = predictor.predict(bars_df)
-        elif tick_count[0] % FORMING_BAR_PREDICT_EVERY == 0:
+        elif predictor is not None and tick_count[0] % FORMING_BAR_PREDICT_EVERY == 0:
             bars_df = aggregator.get_bars_df()
             if bars_df is not None and len(bars_df) >= MIN_BARS_FOR_PREDICT:
                 prediction = predictor.predict(bars_df)
         # MINDEN tick-re küldjük a chart update-et (M1 gyertya frissítése, mint az MT5)
-        msg = build_msg(m1_ts_str, m1_candle, price, prediction, bid=bid, ask=ask, pos_types=pos_types, pos_prices=pos_prices, pos_profit=pos_profit, res_mic=res_mic, sup_mic=sup_mic, res_sec=res_sec, sup_sec=sup_sec, res_ter=res_ter, sup_ter=sup_ter, balance=balance, equity=equity)
+        msg = build_msg(m1_ts_str, m1_candle, price, prediction, bid=bid, ask=ask, pos_types=pos_types, pos_prices=pos_prices, pos_profit=pos_profit, res_mic=res_mic, sup_mic=sup_mic, res_sec=res_sec, sup_sec=sup_sec, res_ter=res_ter, sup_ter=sup_ter, balance=balance, equity=equity, pending_types=pending_types, pending_prices=pending_prices, pending_sl=pending_sl, pending_tp=pending_tp)
         pub.send_string(f'HUD {json.dumps(msg)}')
         if tick_count[0] % 200 == 0 or closed_bar is not None:
             regime_str = prediction['regime'] if prediction else '---'

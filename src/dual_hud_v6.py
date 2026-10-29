@@ -162,6 +162,25 @@ class DualPaneHUD(QMainWindow):
             "background-color: #1a1a1a; border: 1px solid #ffcc00; border-radius: 4px;")
         info.addWidget(self.account_label, stretch=1)
 
+        # HMM ANOMÁLIA PANEL — kompakt 1-soros (állapot + szint)
+        # 🟢 normal / 🟡 warning / 🔴 critical + állapot név + score
+        self.hmm_label = QLabel("🟢 HMM: ---")
+        self.hmm_label.setStyleSheet(
+            "color: #00ff88; font-size: 14px; font-weight: bold; padding: 6px 10px; "
+            "background-color: #1a1a1a; border: 1px solid #00ff88; border-radius: 4px;")
+        info.addWidget(self.hmm_label, stretch=1)
+
+        # HMM RICH PANEL — részletes 3-soros (manipuláció/regime detekció)
+        # Megmutatja: alt state (csapda gyanú), trend előrejelzés, entrópia/KL/surprise
+        self.hmm_rich_label = QLabel("HMM Rich: --- | alt:--- 0%<br>"
+                                     "E[r1]:0.00 E[r5]:0.00 | dur:0.0 | rare:N<br>"
+                                     "H:0.00 KL:0.00 S:0.00 | vol:0.0σ")
+        self.hmm_rich_label.setTextFormat(Qt.RichText)
+        self.hmm_rich_label.setStyleSheet(
+            "color: #66ccff; font-size: 12px; font-weight: bold; padding: 6px 10px; "
+            "background-color: #111122; border: 1px solid #3366aa; border-radius: 4px;")
+        info.addWidget(self.hmm_rich_label, stretch=2)
+
         layout.addLayout(info)
 
         # === MAIN CHART (Candlestick, 60% magasság) ===
@@ -171,8 +190,34 @@ class DualPaneHUD(QMainWindow):
         self.chart.candle_style(up_color='#26a69a', down_color='#ef5350',
                                 border_up_color='#26a69a', border_down_color='#ef5350',
                                 wick_up_color='#26a69a', wick_down_color='#ef5350')
-        self.chart.time_scale(visible=True, right_offset=2)
+        self.chart.time_scale(visible=True, right_offset=10)
         self.chart.get_webview().setStyleSheet("background-color: #0d0d0d;")
+        # === TV-style TimeScale: fix barSpacing=8px (NEM fitContent!) ===
+        # A time_scale() Python wrapper (abstract.py:772) NEM támogatja a
+        # barSpacing-ot, csak a right_offset/min_bar_spacing opciókat. Ezért
+        # JS injection-nel beállítjuk az ÖSSZES kritikus TimeScale opciót,
+        # ami a TV-stílusú viselkedést biztosítja. EZEK AZ EGYETLEN FIX
+        # OPCIÓK — resize-nél NEM kell újra alkalmazni, mert a Handler.reSize()
+        # (handler.ts:101) csak a chart.resize(width,height)-ot hívja, ami a
+        # lockVisibleTimeRangeOnResize: false miatt NEM módosítja a
+        # barSpacing-ot, csak újraszámolja a visible range-et
+        # (newBarsLength = width/barSpacing, time-scale.ts:1035-1041).
+        _main_id = self.chart.id.replace('window.', '')
+        self.chart.run_script(f'''
+window['{_main_id}'].chart.applyOptions({{
+    timeScale: {{
+        barSpacing: 8,
+        rightOffset: 10,
+        minBarSpacing: 0.5,
+        fixLeftEdge: false,
+        fixRightEdge: false,
+        lockVisibleTimeRangeOnResize: false,
+        rightBarStaysOnScroll: false,
+        shiftVisibleRangeOnNewBar: true,
+        uniformDistribution: false,
+    }}
+}});
+''')
         layout.addWidget(self.chart.get_webview(), stretch=6)
 
 
@@ -188,7 +233,24 @@ class DualPaneHUD(QMainWindow):
         self.subchart_normal.run_script(
             f"{self.subchart_normal.id}.chart.priceScale('right').applyOptions("
             "{'visible': true, 'autoScale': true, 'scaleMargins': {'top': 0.05, 'bottom': 0.05}})")
-        self.subchart_normal.time_scale(visible=True, seconds_visible=False, right_offset=2)
+        self.subchart_normal.time_scale(visible=True, seconds_visible=False, right_offset=10)
+        # === TV-style TimeScale a subchart_normal-on (ugyanazok a fix opciók) ===
+        _sn_id = self.subchart_normal.id.replace('window.', '')
+        self.subchart_normal.run_script(f'''
+window['{_sn_id}'].chart.applyOptions({{
+    timeScale: {{
+        barSpacing: 8,
+        rightOffset: 10,
+        minBarSpacing: 0.5,
+        fixLeftEdge: false,
+        fixRightEdge: false,
+        lockVisibleTimeRangeOnResize: false,
+        rightBarStaysOnScroll: false,
+        shiftVisibleRangeOnNewBar: true,
+        uniformDistribution: false,
+    }}
+}});
+''')
         self.subchart_normal.candle_style(
             up_color='rgba(0,0,0,0)', down_color='rgba(0,0,0,0)',
             border_up_color='rgba(0,0,0,0)', border_down_color='rgba(0,0,0,0)',
@@ -197,14 +259,14 @@ class DualPaneHUD(QMainWindow):
         self.n_p_long = self.subchart_normal.create_line('P_Long', color='#228B22', width=2, price_line=False)
         self.n_p_short = self.subchart_normal.create_line('P_Short', color='#B22222', width=2, price_line=False)
         self.n_p_noise = self.subchart_normal.create_line('P_Noise', color='#888888', width=1, style='dotted', price_line=False)
-        self.n_thr_long = self.subchart_normal.horizontal_line(0.35, color='#228B22', width=1, style='dashed', text='Thr_L')
-        self.n_thr_short = self.subchart_normal.horizontal_line(0.36, color='#B22222', width=1, style='dashed', text='Thr_S')
+        self.n_thr_long = self.subchart_normal.horizontal_line(0.45, color='#228B22', width=1, style='dashed', text='Thr_L')
+        self.n_thr_short = self.subchart_normal.horizontal_line(0.45, color='#B22222', width=1, style='dashed', text='Thr_S')
         self.n_thr_noise = self.subchart_normal.horizontal_line(0.47, color='#888888', width=1, style='dotted', text='Noise')
         # Dummy line a subchart X-tengely előrehaladásához (v1.59 minta)
         self.n_dummy_min = self.subchart_normal.create_line('DummyMin', color='rgba(25,25,25,1)', width=1, price_line=False)
         self.n_dummy_max = self.subchart_normal.create_line('DummyMax', color='rgba(25,25,25,1)', width=1, price_line=False)
         # Fix [0, 1] price range az overlay scale-en — autoscaleInfoProvider callback
-        # Ez kényszeríti, hogy a threshold line-ok (0.35, 0.36, 0.47) mindig látszanak.
+        # Ez kényszeríti, hogy a threshold line-ok (0.45, 0.45, 0.47) mindig látszanak.
         self.subchart_normal.run_script(
             f"{self.n_dummy_max.id}.series.applyOptions("
             "{autoscaleInfoProvider: () => ({priceRange: {minValue: 0, maxValue: 1}})})")
@@ -220,7 +282,24 @@ class DualPaneHUD(QMainWindow):
         self.subchart_flip.run_script(
             f"{self.subchart_flip.id}.chart.priceScale('right').applyOptions("
             "{'visible': true, 'autoScale': true, 'scaleMargins': {'top': 0.05, 'bottom': 0.05}})")
-        self.subchart_flip.time_scale(visible=True, seconds_visible=False, right_offset=2)
+        self.subchart_flip.time_scale(visible=True, seconds_visible=False, right_offset=10)
+        # === TV-style TimeScale a subchart_flip-en (ugyanazok a fix opciók) ===
+        _sf_id = self.subchart_flip.id.replace('window.', '')
+        self.subchart_flip.run_script(f'''
+window['{_sf_id}'].chart.applyOptions({{
+    timeScale: {{
+        barSpacing: 8,
+        rightOffset: 10,
+        minBarSpacing: 0.5,
+        fixLeftEdge: false,
+        fixRightEdge: false,
+        lockVisibleTimeRangeOnResize: false,
+        rightBarStaysOnScroll: false,
+        shiftVisibleRangeOnNewBar: true,
+        uniformDistribution: false,
+    }}
+}});
+''')
         self.subchart_flip.candle_style(
             up_color='rgba(0,0,0,0)', down_color='rgba(0,0,0,0)',
             border_up_color='rgba(0,0,0,0)', border_down_color='rgba(0,0,0,0)',
@@ -229,8 +308,8 @@ class DualPaneHUD(QMainWindow):
         self.f_p_long = self.subchart_flip.create_line('P_Long_F', color='#228B22', width=2, price_line=False)
         self.f_p_short = self.subchart_flip.create_line('P_Short_F', color='#B22222', width=2, price_line=False)
         self.f_p_noise = self.subchart_flip.create_line('P_Noise_F', color='#888888', width=1, style='dotted', price_line=False)
-        self.f_thr_long = self.subchart_flip.horizontal_line(0.35, color='#228B22', width=1, style='dashed', text='Thr_L')
-        self.f_thr_short = self.subchart_flip.horizontal_line(0.36, color='#B22222', width=1, style='dashed', text='Thr_S')
+        self.f_thr_long = self.subchart_flip.horizontal_line(0.45, color='#228B22', width=1, style='dashed', text='Thr_L')
+        self.f_thr_short = self.subchart_flip.horizontal_line(0.45, color='#B22222', width=1, style='dashed', text='Thr_S')
         self.f_thr_noise = self.subchart_flip.horizontal_line(0.47, color='#888888', width=1, style='dotted', text='Noise')
         # Dummy line a subchart X-tengely előrehaladásához (v1.59 minta)
         self.f_dummy_min = self.subchart_flip.create_line('DummyMin_F', color='rgba(25,25,25,1)', width=1, price_line=False)
@@ -302,10 +381,19 @@ class DualPaneHUD(QMainWindow):
                         if (_lcContainer && typeof ResizeObserver !== 'undefined') {
                             window._lcResizeObserver = new ResizeObserver(function() {
                                 if (typeof Lib !== 'undefined' && Lib.Handler) {
+                                    // CHART ID FORMÁTUMA: 'window.xxxxxxxx' (8 véletlenszerű
+                                    // kisbetű, lásd util.py:24-28 IDGen.generate). A JS
+                                    // változó neve 'xxxxxxxx' (window. prefix nélkül).
+                                    // A régi kód 'chart_' prefixszel keresett — SOSEM
+                                    // talált chart-ot! A instanceof Lib.Handler a
+                                    // legbiztosabb ellenőrzés minden Handler példányra.
                                     for (var key in window) {
-                                        if (key.startsWith('chart_') && window[key] && typeof window[key].reSize === 'function') {
-                                            try { window[key].reSize(); } catch(e) {}
-                                        }
+                                        try {
+                                            var v = window[key];
+                                            if (v && v instanceof Lib.Handler && typeof v.reSize === 'function') {
+                                                v.reSize();
+                                            }
+                                        } catch(e) {}
                                     }
                                 }
                             });
@@ -425,6 +513,51 @@ class DualPaneHUD(QMainWindow):
                     self.f_dummy_max.set(pd.DataFrame({'time': times, 'DummyMax_F': [1.0]*n}))
                     print(f"[HUD] ✅ History betöltve: {len(final_df)} gyertya "
                           f"({final_df.iloc[0]['time']} → {final_df.iloc[-1]['time']})", flush=True)
+                    # === CHART LAYOUT: scrollToRealTime (barSpacing már fix az init-nél) ===
+                    # A fix TimeScale opciók (barSpacing=8, lockVisibleRangeOnResize=false,
+                    # shiftVisibleRangeOnNewBar=true stb.) már a chart létrehozásakor
+                    # be lettek állítva (lásd __init__ ~206 sor). Itt csak a scrollToRealTime()
+                    # hívás kell, hogy a legutolsó gyertyához scrollozzon a history betöltése
+                    # után. NEM hívunk fitContent()-et — az felülírná a barSpacing-ot!
+                    # NEM hívunk applyOptions({barSpacing:8}) — már be van állítva!
+                    _n_bars = len(final_df)
+                    _main_id = self.chart.id.replace('window.', '')
+                    self.chart.run_script(f'''
+(function() {{
+    window._debugLog = window._debugLog || [];
+    var log = window._debugLog;
+    var mainId = '{_main_id}';
+    setTimeout(function() {{
+        try {{
+            var mainChart = window[mainId];
+            log.push('mainChart exists: ' + (mainChart !== undefined && mainChart !== null));
+            if (mainChart && mainChart.chart) {{
+                var ts = mainChart.chart.timeScale();
+                log.push('barSpacing (before scrollToRealTime): ' + ts.options().barSpacing);
+                log.push('lockVisibleTimeRangeOnResize: ' + ts.options().lockVisibleTimeRangeOnResize);
+                ts.scrollToRealTime();
+                var range = ts.getVisibleLogicalRange();
+                log.push('visible range after scrollToRealTime: ' + JSON.stringify(range));
+                log.push('barSpacing (after scrollToRealTime): ' + ts.options().barSpacing);
+                log.push('n_bars: {_n_bars}');
+                // Ha a scrollToRealTime nem működött (range nem a végén van), force
+                // Csak a range-t állítjuk — NEM a barSpacing-ot (az fix marad)!
+                if (range && range.to && range.to < {_n_bars} - 50) {{
+                    log.push('scrollToRealTime FAILED — fallback setVisibleLogicalRange');
+                    ts.setVisibleLogicalRange({{from: Math.max(0, {_n_bars} - 200), to: {_n_bars} - 1 + 10}});
+                    var range2 = ts.getVisibleLogicalRange();
+                    log.push('range after fallback: ' + JSON.stringify(range2));
+                }}
+            }}
+        }} catch(e) {{
+            log.push('EXCEPTION: ' + e.message);
+        }}
+    }}, 2000);
+}})();
+''')
+                    QTimer.singleShot(4000, self._read_debug_log)
+                    print(f"[HUD] ✅ Chart layout: barSpacing=8px (fix), scrollToRealTime(), "
+                          f"{_n_bars} gyertya betöltve", flush=True)
                 else:
                     # Nincs history fájl: csak az első tick-kel inicializálunk
                     self.chart.set(candle_df)
@@ -545,6 +678,36 @@ class DualPaneHUD(QMainWindow):
                     'p_noise_flip': raw_pNf, 'signal_flip': raw_sig_f,
                     'long_thr_flip': data.get('long_thr_flip', 0.35),
                     'short_thr_flip': data.get('short_thr_flip', 0.48),
+                    # HMM mezők tartása hold módban (prediction cache)
+                    'hmm_state': data.get('hmm_state', -1),
+                    'hmm_state_name': data.get('hmm_state_name', '---'),
+                    'hmm_ll': data.get('hmm_ll', 0.0),
+                    'hmm_score': data.get('hmm_score', 0.0),
+                    'hmm_level': data.get('hmm_level', 'normal'),
+                    'hmm_type': data.get('hmm_type', 'none'),
+                    'hmm_confidence': data.get('hmm_confidence', 0.0),
+                    # ÚJ HMM mezők (hold módban is tartva)
+                    'hmm_entropy': data.get('hmm_entropy', 0.0),
+                    'hmm_entropy_norm': data.get('hmm_entropy_norm', 0.0),
+                    'hmm_kl': data.get('hmm_kl', 0.0),
+                    'hmm_surprise': data.get('hmm_surprise', 0.0),
+                    'hmm_ret_1': data.get('hmm_ret_1', 0.0),
+                    'hmm_ret_5': data.get('hmm_ret_5', 0.0),
+                    'hmm_duration': data.get('hmm_duration', 0.0),
+                    'hmm_rare_trans': data.get('hmm_rare_trans', False),
+                    'hmm_vol': data.get('hmm_vol', 0.0),
+                    'hmm_trend_str': data.get('hmm_trend_str', 0.0),
+                    'hmm_trend_dir': data.get('hmm_trend_dir', 0),
+                    'hmm_alt_state': data.get('hmm_alt_state', -1),
+                    'hmm_alt_name': data.get('hmm_alt_name', '---'),
+                    'hmm_alt_prob': data.get('hmm_alt_prob', 0.0),
+                    # FOLYAMAT DINAMIKA (dq/dt) — hold-mode cache
+                    'hmm_dq_speed': data.get('hmm_dq_speed', 0.0),
+                    'hmm_dq_dir': data.get('hmm_dq_dir', []),
+                    'hmm_is_building': data.get('hmm_is_building', False),
+                    'hmm_is_dissolving': data.get('hmm_is_dissolving', False),
+                    'hmm_is_interrupted': data.get('hmm_is_interrupted', False),
+                    'hmm_posterior': data.get('hmm_posterior', []),
                 }
                 pred_mode = "REAL"
             else:
@@ -668,21 +831,97 @@ class DualPaneHUD(QMainWindow):
             f"color: {pl_col}; font-size: 14px; font-weight: bold; padding: 6px 10px; "
             f"background-color: #1a1a1a; border: 1px solid {pl_col}; border-radius: 4px;")
 
+        # === HMM ANOMÁLIA PANEL frissítése ===
+        # 🟢 normal / 🟡 warning / 🔴 critical + állapot név + score + típus
+        hmm_state = data.get('hmm_state_name', '---')
+        hmm_level = data.get('hmm_level', 'normal')
+        hmm_score = data.get('hmm_score', 0.0)
+        hmm_type = data.get('hmm_type', 'none')
+        hmm_conf = data.get('hmm_confidence', 0.0)
+        if hmm_level == 'critical':
+            emoji, hmm_col = '🔴', '#ff4444'
+        elif hmm_level == 'warning':
+            emoji, hmm_col = '🟡', '#ffcc00'
+        else:
+            emoji, hmm_col = '🟢', '#00ff88'
+        self.hmm_label.setText(
+            f"{emoji} HMM: {hmm_state} | S:{hmm_score:.2f} | {hmm_type} | C:{hmm_conf:.2f}")
+        self.hmm_label.setStyleSheet(
+            f"color: {hmm_col}; font-size: 14px; font-weight: bold; padding: 6px 10px; "
+            f"background-color: #1a1a1a; border: 1px solid {hmm_col}; border-radius: 4px;")
+
+        # === HMM RICH PANEL frissítése (3-soros, részletes metrikák) ===
+        # Manipuláció/regime detekcióhoz: alt state (csapda), forecast, entrópia/KL/surprise
+        hmm_alt = data.get('hmm_alt_name', '---')
+        hmm_alt_p = data.get('hmm_alt_prob', 0.0)
+        hmm_r1 = data.get('hmm_ret_1', 0.0)
+        hmm_r5 = data.get('hmm_ret_5', 0.0)
+        hmm_dur = data.get('hmm_duration', 0.0)
+        hmm_rare = data.get('hmm_rare_trans', False)
+        hmm_H = data.get('hmm_entropy_norm', 0.0)
+        hmm_kl = data.get('hmm_kl', 0.0)
+        hmm_s = data.get('hmm_surprise', 0.0)
+        hmm_vol = data.get('hmm_vol', 0.0)
+        # Színek a kritikus értékekhez (manipuláció gyanú jelzése)
+        rare_col = '#ff4444' if hmm_rare else '#66ccff'
+        alt_col = '#ff8800' if hmm_alt_p > 0.30 else '#66ccff'      # magas alt P → csapda gyanú
+        H_col = '#ffcc00' if hmm_H > 0.70 else '#66ccff'           # magas entrópia → bizonytalan
+        kl_col = '#ff4444' if hmm_kl > 0.50 else '#66ccff'        # nagy KL → egyensúlytól messze
+        s_col = '#ff4444' if hmm_s > 0.50 else '#66ccff'          # nagy surprise → rezsim váltás
+        vol_col = '#ff8800' if hmm_vol > 1.5 else '#66ccff'       # magas vol → volatile regime
+        r1_col = '#00ff88' if hmm_r1 > 0 else '#ff4444' if hmm_r1 < 0 else '#66ccff'
+        r5_col = '#00ff88' if hmm_r5 > 0 else '#ff4444' if hmm_r5 < 0 else '#66ccff'
+        # FOLYAMAT DINAMIKA (dq/dt) — irány, felépülés/lefolyás/megszakadás
+        # Ez a KULCS sor: nem csak "mi az állapot", hanem MERRE MOZOG a posterior.
+        # ⬆BUILD = felépülő trend (γ[curr] nő) — belépési lehetőség
+        # ⬇DISS = lefolyó trend (γ[curr] csökken) — kifulladó, exit közeledik
+        # ⚠TRAP = megszakadó (lefolynó + hirtelen) — MANIPULÁCIÓS CSAPDA gyanú!
+        hmm_dq_speed = data.get('hmm_dq_speed', 0.0)
+        hmm_is_b = data.get('hmm_is_building', False)
+        hmm_is_d = data.get('hmm_is_dissolving', False)
+        hmm_is_i = data.get('hmm_is_interrupted', False)
+        # Színek: dq_speed > 0.15 = hirtelen változás (sárga figyelmeztetés)
+        dq_col = '#ffcc00' if hmm_dq_speed > 0.15 else '#66ccff'
+        # Preattentív színkódolás: aktív = élénk szín, inaktív = szürke (nem terheli)
+        build_txt = '<span style="color:#00ff88">⬆BUILD</span>' if hmm_is_b else '<span style="color:#555">⬆build</span>'
+        diss_txt = '<span style="color:#ff8800">⬇DISS</span>' if hmm_is_d else '<span style="color:#555">⬇diss</span>'
+        int_txt = '<span style="color:#ff0000;font-weight:bold">⚠TRAP</span>' if hmm_is_i else '<span style="color:#555">·</span>'
+        self.hmm_rich_label.setText(
+            f"HMM Rich: {hmm_state} | alt:<span style='color:{alt_col}'>{hmm_alt} {hmm_alt_p*100:.0f}%</span><br>"
+            f"E[r1]:<span style='color:{r1_col}'>{hmm_r1:+.3f}</span> "
+            f"E[r5]:<span style='color:{r5_col}'>{hmm_r5:+.3f}</span> | "
+            f"dur:{hmm_dur:.1f} | rare:<span style='color:{rare_col}'>{ 'Y' if hmm_rare else 'N'}</span><br>"
+            f"H:<span style='color:{H_col}'>{hmm_H:.2f}</span> "
+            f"KL:<span style='color:{kl_col}'>{hmm_kl:.2f}</span> "
+            f"S:<span style='color:{s_col}'>{hmm_s:.2f}</span> | "
+            f"vol:<span style='color:{vol_col}'>{hmm_vol:.2f}σ</span><br>"
+            f"dq:<span style='color:{dq_col}'>{hmm_dq_speed:.3f}</span> "
+            f"{build_txt} {diss_txt} {int_txt}")
+
     def resizeEvent(self, event):
         """Ablakméretezés (maximize/fullscreen) kezelése.
         
-        Probléma: a lightweight-charts JS Handler.reSize() függvénye a
-        container div mérete alapján számolja a chart pixelméretét.
-        A QWebEngineView widgetmérete nő (Qt layout), de a JS nem kapja meg
-        az új container méretet, hacsak meg nem hívjuk a reSize()-t.
-        A fő chart (60% magasság) és a 2 subchart (20%+20%) külön-külön
-        méreteződik — ha csak a fő chart-ot resize-oljuk, a jobb oldali
+        Probléma: a lightweight-charts JS Handler.reSize() (handler.ts:101)
+        a window.innerWidth/innerHeight * scale.width/height alapján számolja
+        a chart pixelméretét. A QWebEngineView widgetmérete nő (Qt layout), de
+        a JS nem kapja meg az új container méretet, hacsak meg nem hívjuk a
+        reSize()-t. A fő chart (60% magasság) és a 2 subchart (20%+20%) külön-
+        külön méreteződik — ha csak a fő chart-ot resize-oljuk, a jobb oldali
         árfolyam-skála és a predikciós vonalak eltűnnek.
         
         Megoldás: resizeEvent-ben a chart.resize(w,h) API-t hívjuk mind a 3
-        chart-on (a resize() meghívja a JS {id}.reSize()-t, ami frissíti a
+        chart-on (a resize() meghívja a JS Handler.reSize()-t, ami frissíti a
         scale.width/height alapján a pixelméretet). Emellett QTimer 200ms
         késleltetéssel is meghívjuk, hogy a Qt layout biztosan lezáruljon.
+        
+        FONTOS: NEM hívunk fit() / fitContent() és NEM hívunk setTimeout(150)-
+        os applyOptions({barSpacing:8}) JS injection-t! A Handler.reSize() csak
+        a chart.resize(width,height)-ot hívja (handler.ts:103), ami a
+        lockVisibleTimeRangeOnResize: false miatt NEM módosítja a barSpacing-ot
+        — csak újraszámolja a visible range-et (newBarsLength = width/barSpacing,
+        time-scale.ts:1035-1041). A fix TimeScale opciók már az inicializálásnál
+        (~206 sor) be lettek állítva. Ezen felül a ResizeObserver (~384 sor)
+        is hívja a reSize()-t a container méretváltozásakor.
         """
         super().resizeEvent(event)
         try:
@@ -697,8 +936,6 @@ class DualPaneHUD(QMainWindow):
                     self.subchart_normal.resize(1.0, 0.2)
                 if hasattr(self, 'subchart_flip'):
                     self.subchart_flip.resize(1.0, 0.2)
-                # Fit a time scale, hogy a chart újra kitöltse a viewport-ot
-                self.chart.fit()
         except Exception as e:
             print(f"[HUD resizeEvent] Hiba: {e}", flush=True)
         # 200ms múlva újra resize (biztosra megyünk, hogy a Qt layout lezárult)
@@ -707,8 +944,36 @@ class DualPaneHUD(QMainWindow):
         except Exception:
             pass
 
+    def _read_debug_log(self):
+        """Olvassa ki a window._debugLog JS változót és írja a stdout-ra."""
+        try:
+            self.chart.webview.page().runJavaScript(
+                "JSON.stringify(window._debugLog || [])",
+                self._print_debug_log
+            )
+        except Exception as e:
+            print(f"[HUD] _read_debug_log hiba: {e}", flush=True)
+
+    def _print_debug_log(self, result):
+        """Callback a runJavaScript hívás eredményéhez."""
+        try:
+            import json
+            lines = json.loads(result) if result else []
+            for line in lines:
+                print(f"[JS DEBUG] {line}", flush=True)
+        except Exception as e:
+            print(f"[HUD] _print_debug_log hiba: {e} | result: {result}", flush=True)
+
     def _deferred_resize(self):
-        """Késleltetett resize a Qt layout véglegesítése után."""
+        """Késleltetett resize a Qt layout véglegesítése után.
+        
+        Ugyanaz a logika, mint a resizeEvent-ben: csak a chart.resize(w,h)
+        hívás (ami a Handler.reSize()-t hívja). NEM hívunk fit()/fitContent()-
+        et és NEM hívunk setTimeout(150)-os applyOptions({barSpacing:8}) JS
+        injection-t — a Handler.reSize() a lockVisibleTimeRangeOnResize: false
+        miatt nem módosítja a barSpacing-ot, csak újraszámolja a visible
+        range-et (newBarsLength = width/barSpacing).
+        """
         try:
             if not self.is_initialized:
                 return
