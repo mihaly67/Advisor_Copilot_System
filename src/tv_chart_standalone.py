@@ -24,10 +24,20 @@ import zmq
 import pandas as pd
 from datetime import datetime, timedelta, timezone
 
-# ─── QtWebEngine GPU beállítások (ugyanaz, mint a HUD-ban) ───
+# ─── QtWebEngine GPU beállítások ───
+# HUD_NO_GPU=1: SOFTWARE RENDER (GPU kikapcsolva, de software rasterizer BEKAPCSOLVA)
+# MEGJEGYZÉS: korábban --disable-software-rasterizer is itt volt — az azonnali
+# Zygote halálhoz vezetett (nincs GPU ÉS nincs software rasterizer = nincs
+# renderelés = "Failed to send GetTerminationStatus message to zygote").
+# MOST: csak --disable-gpu, a software compositing életben marad → stabil.
 if os.environ.get("HUD_NO_GPU", "0") == "1":
     os.environ["QTWEBENGINE_DISABLE_GPU"] = "1"
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --disable-software-rasterizer"
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
+        "--disable-gpu "
+        "--disable-gpu-compositing "
+        "--disable-software-rasterizer=false "
+        "--in-process-gpu"
+    )
     sys.argv.append("--disable-gpu")
 else:
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-gpu --ignore-gpu-blocklist --enable-native-gpu-memory-buffers"
@@ -887,10 +897,13 @@ class TVChartStandalone(QMainWindow):
             self.chart.get_webview().page().runJavaScript(js, callback)
         except RuntimeError as e:
             # 'wrapped C/C++ object of type QWebEngineView has been deleted'
-            # — a webview törölve (zygote crash). NE ütemezze újra a diag-ot.
+            # — a webview törölve (zygote crash).
+            # BIZTONSÁGI HÁLÓ: exit kód 42 → shell restart loop újraindítja.
             if 'has been deleted' in str(e):
-                print(f"[TV-Chart diag] QWebEngineView törölve — diag leállítva", flush=True)
-                return  # nem hívjuk a QTimer.singleShot-ot — diag megáll
+                print(f"[TV-Chart diag] ⚠️ QWebEngineView törölve — ZYGOTE CRASH!", flush=True)
+                print(f"[TV-Chart diag] Auto-restart triggered (exit 42)...", flush=True)
+                import time as _t; _t.sleep(0.5)
+                sys.exit(42)
             print(f"[TV-Chart diag] runJavaScript RuntimeError: {e}", flush=True)
         except Exception as e:
             print(f"[TV-Chart diag] runJavaScript hiba: {e}", flush=True)
@@ -950,10 +963,14 @@ class TVChartStandalone(QMainWindow):
             page.runJavaScript(js, _cb)
         except RuntimeError as e:
             # 'wrapped C/C++ object of type QWebEngineView has been deleted'
-            # — a webview törölve lett (zygote crash után). Állítsuk le a watchdog-ot.
+            # — a webview törölve lett (zygote crash után).
+            # BIZTONSÁGI HÁLÓ: exit kód 42 → a shell restart loop újraindítja.
             if 'has been deleted' in str(e):
                 self.watchdog_timer.stop()
-                print(f'[TV-Chart watchdog] QWebEngineView törölve — watchdog leállítva', flush=True)
+                print(f'[TV-Chart watchdog] ⚠️ QWebEngineView törölve — ZYGOTE CRASH!', flush=True)
+                print(f'[TV-Chart watchdog] Auto-restart triggered (exit 42)...', flush=True)
+                import time as _t; _t.sleep(0.5)  # log kiíródik
+                sys.exit(42)  # 42 = "indíts újra" (shell restart loop)
             else:
                 print(f'[TV-Chart watchdog] RuntimeError: {e}', flush=True)
         except Exception as e:
