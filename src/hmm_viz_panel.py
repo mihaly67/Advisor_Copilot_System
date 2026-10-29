@@ -107,7 +107,11 @@ class HMMVizPanel(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Jules Scalper — HMM Rich Viz Panel")
+        # Instrument az ablak címben — konzisztencia a chart-tal (tv_chart_standalone.py).
+        # A HMM panel instrument-agnosztikus (csak ZMQ 5557-t hallgat), de az instrument
+        # a címben egyértelművé teszi, melyik instrument adatait mutatja.
+        self._instrument = os.environ.get('INSTRUMENT', 'BTCUSD').upper()
+        self.setWindowTitle(f"Jules Scalper — HMM Rich Viz Panel [{self._instrument}]")
         self.resize(900, 1000)
         self.setStyleSheet("background-color: #0d0d0d; color: #ffffff;")
         self._last_data = None
@@ -122,7 +126,7 @@ class HMMVizPanel(QMainWindow):
 
         # === INFO BAR (állapot + dq/dt folyamat irány) ===
         info = QHBoxLayout()
-        self.title_label = QLabel("⏳ HMM Viz Panel — várakozás ZMQ adatra (port 5557)...")
+        self.title_label = QLabel(f"⏳ HMM Viz Panel [{self._instrument}] — várakozás ZMQ adatra (port 5557)...")
         self.title_label.setStyleSheet(
             "color: #00d2ff; font-size: 16px; font-weight: bold; padding: 4px 12px;")
         info.addWidget(self.title_label, stretch=3)
