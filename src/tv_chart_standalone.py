@@ -495,7 +495,7 @@ class TVChartStandalone(QMainWindow):
             self.last_chart_update_ts = time.time()  # init = most
             self.watchdog_timer = QTimer(self)
             self.watchdog_timer.timeout.connect(self._watchdog)
-            self.watchdog_timer.start(30000)  # 30s (nem 5s — túl sok JS hívás crash-eli a WebEngine/zygote-ot)
+            self.watchdog_timer.start(15000)  # 15s (callback timeout 10s-sel → max 25s detektálás)
 
         self.chart.get_webview().loadFinished.connect(_on_load_finished)
 
@@ -937,7 +937,9 @@ class TVChartStandalone(QMainWindow):
             r.bars=window._nBars||0;
             r.attached=window._isAttached;
             }catch(e){r.bars=-3;r.err=e.message;}return JSON.stringify(r);})();'''
+            self._watchdog_callback_received = False  # flag a csendes Zygote halálhoz
             def _cb(rs):
+                self._watchdog_callback_received = True  # callback megérkezett → él
                 try:
                     r = json.loads(rs) if rs else {}
                     bars = r.get('bars', '?')
@@ -961,6 +963,17 @@ class TVChartStandalone(QMainWindow):
                 except Exception as e:
                     print(f'[TV-Chart watchdog] callback hiba: {e}', flush=True)
             page.runJavaScript(js, _cb)
+            # Csendes Zygote halál detektálás: 10s múlva ha a callback nem jött meg,
+            # a Zygote halott → sys.exit(42) → auto-restart.
+            def _check_callback_timeout():
+                if not getattr(self, '_watchdog_callback_received', True):
+                    print('[TV-Chart watchdog] ⚠️ CALLBACK TIMEOUT — Zygote halott '
+                          '(runJavaScript csendben elbukott)!', flush=True)
+                    print('[TV-Chart watchdog] Auto-restart triggered (exit 42)...',
+                          flush=True)
+                    self.watchdog_timer.stop()
+                    sys.exit(42)
+            QTimer.singleShot(10000, _check_callback_timeout)
         except RuntimeError as e:
             # 'wrapped C/C++ object of type QWebEngineView has been deleted'
             # — a webview törölve lett (zygote crash után).
