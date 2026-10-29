@@ -437,6 +437,18 @@ class TVChartStandalone(QMainWindow):
             self.chart.horizontal_line(0.0, color='firebrick', width=1, style='dashed', text=f'PS{i+1}')
             for i in range(15)
         ]
+        # Állapot-követés a pozíció/pending vonalakhoz.
+        # Nyomon követjük melyik index mutat jelenleg árat (aktív).
+        # Ha egy pozíció bezáródik (eltűnik a bridge listájából),
+        # a vonalát 0.0-ra állítjuk EGYSZER (elrejtés a képernyőn kívülre).
+        # Így: (a) bezárt pozíciók eltűnnek, (b) nem küldünk 120 felesleges
+        # 0.0 update-et minden tick-nél (IPC alacsony marad).
+        self._active_pos_long = set()
+        self._active_pos_short = set()
+        self._active_pend_limit_long = set()
+        self._active_pend_limit_short = set()
+        self._active_pend_stop_long = set()
+        self._active_pend_stop_short = set()
 
 
 
@@ -658,36 +670,38 @@ class TVChartStandalone(QMainWindow):
                 pv = data.get(key, 0.0)
                 if pv and float(pv) > 0:
                     line.update(float(pv))
-            # 5) Pozíció vonalak (SKIP 0.0 — csak tényleges belépés!)
+            # 5-6) Pozíció + Pending vonalak — ÁLLAPOT-KÖVETÉS
+            # Ha egy pozíció bezáródik (eltűnik a bridge listájából), a vonalát
+            # 0.0-ra állítjuk EGYSZER (elrejtés a képernyőn kívülre = ár 0).
+            # Így nem maradnak "szellem" entry vonalak, de nem is küldünk
+            # 120 felesleges 0.0 update-et minden tick-nél (IPC alacsony marad).
+            def _sync_lines(lines, new_vals, active_set):
+                new_idx = set(range(len(new_vals)))
+                # Bezárult pozíciók elrejtése (csak egyszer, állapotváltozás!)
+                for i in active_set - new_idx:
+                    lines[i].update(0.0)
+                # Aktív pozíciók frissítése/megjelenítése
+                for i in new_idx:
+                    lines[i].update(new_vals[i])
+                active_set.clear()
+                active_set.update(new_idx)
+
             pos_types = data.get('pos_types', [0])
             pos_prices = data.get('pos_prices', [0.0])
             longs = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == 1 and pp > 0]
             shorts = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == -1 and pp > 0]
-            for i, line in enumerate(self.pos_long_lines):
-                if i < len(longs) and longs[i] > 0:
-                    line.update(longs[i])
-            for i, line in enumerate(self.pos_short_lines):
-                if i < len(shorts) and shorts[i] > 0:
-                    line.update(shorts[i])
-            # 6) Pending order vonalak (SKIP 0.0 — csak tényleges pending!)
+            _sync_lines(self.pos_long_lines, longs, self._active_pos_long)
+            _sync_lines(self.pos_short_lines, shorts, self._active_pos_short)
             pending_types = data.get('pending_types', [0])
             pending_prices = data.get('pending_prices', [0.0])
             pend_limit_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 2 and pp > 0]
             pend_limit_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 3 and pp > 0]
             pend_stop_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 4 and pp > 0]
             pend_stop_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 5 and pp > 0]
-            for i, line in enumerate(self.pending_limit_long):
-                if i < len(pend_limit_long) and pend_limit_long[i] > 0:
-                    line.update(pend_limit_long[i])
-            for i, line in enumerate(self.pending_limit_short):
-                if i < len(pend_limit_short) and pend_limit_short[i] > 0:
-                    line.update(pend_limit_short[i])
-            for i, line in enumerate(self.pending_stop_long):
-                if i < len(pend_stop_long) and pend_stop_long[i] > 0:
-                    line.update(pend_stop_long[i])
-            for i, line in enumerate(self.pending_stop_short):
-                if i < len(pend_stop_short) and pend_stop_short[i] > 0:
-                    line.update(pend_stop_short[i])
+            _sync_lines(self.pending_limit_long, pend_limit_long, self._active_pend_limit_long)
+            _sync_lines(self.pending_limit_short, pend_limit_short, self._active_pend_limit_short)
+            _sync_lines(self.pending_stop_long, pend_stop_long, self._active_pend_stop_long)
+            _sync_lines(self.pending_stop_short, pend_stop_short, self._active_pend_stop_short)
         self._prev_bar_time = bar_time
         # === END JS BATCH ===
 
