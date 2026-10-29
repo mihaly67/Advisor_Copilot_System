@@ -20,6 +20,9 @@ Használat:
   HUD_NO_GPU=1 python3 tv_chart_standalone.py   # software render (RDP/VNC)
 """
 import sys, os, json, time
+import asyncio
+import threading
+import websockets
 import zmq
 import pandas as pd
 from datetime import datetime, timedelta, timezone
@@ -57,6 +60,11 @@ MT5_TZ_OFFSET = 1
 DEBUG_LOG_PATH = '/tmp/tv_chart_debug.log'
 ZMQ_PORT = 5557
 ZMQ_HOST = '127.0.0.1'
+# WebSocket hybrid: a per-tick runJavaScript IPC (~5,500/23p → Zygote crash)
+# helyett a Chromium JS saját kontextusában nyit WebSocket-et, és a JS
+# event loop frissíti a chartot — ZERO Python→Chromium IPC tick-enként.
+WS_HOST = '127.0.0.1'
+WS_PORT = int(os.environ.get('TV_WS_PORT', '8765'))
 
 
 class ZMQReceiverThread(QThread):
@@ -123,6 +131,150 @@ class ZMQReceiverThread(QThread):
     def stop(self):
         self.running = False
         self.wait(2000)
+
+
+class WSBridgeThread:
+    """WebSocket híd — ZMQ SUB 5557 → WS 8765 push böngészőbe.
+
+    EZ A ZYGOTE CRASH VÉGSŐ FIXE. A per-tick runJavaScript IPC
+    (~5,500/23p → Chromium heap → halál) helyett a Chromium JS saját
+    kontextusában nyit WebSocket-et (böngésző natív hálózat, NEM IPC),
+    és a JS event loop frissíti a chartot — ZERO Python→Chromium IPC
+    tick-enként.
+
+    Architektúra:
+      [MT5 EA] → [Bridge (PUB 5557)] → ┬─ ZMQReceiverThread (Qt label + M1 cache)
+                                       └─ WSBridgeThread (WS 8765 → JS chart)
+
+    Független ZMQ SUB (nem osztozik a ZMQReceiverThread-tel):
+      - A bridge PUB 5557-en, több SUB OK (ZMQ PUB/SUB N:1)
+      - Timestamp konverzió: 'YYYY-MM-DD HH:MM:SS' → Unix epoch másodperc
+        (konzisztens a lightweight_charts _single_datetime_format logikával)
+      - Broadcast: csak új tick (epoch változás detektálás), ~33fps push limit
+
+    Nem QThread — asyncio saját event loop-ot akar. Daemon threading.Thread.
+    """
+    def __init__(self, ws_port=WS_PORT, ws_host=WS_HOST,
+                 zmq_port=ZMQ_PORT, zmq_host=ZMQ_HOST):
+        self.ws_port = ws_port
+        self.ws_host = ws_host
+        self.zmq_port = zmq_port
+        self.zmq_host = zmq_host
+        self.running = True
+        self.latest_data = {}
+        self.connected_clients = set()
+        self._thread = None
+        self._loop = None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self.running = False
+        if self._loop is not None:
+            try:
+                self._loop.call_soon_threadsafe(self._loop.stop)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _convert_timestamp(ts_raw):
+        """Bridge timestamp (string vagy szám) → Unix epoch MÁSODPERCBEN.
+
+        KONZISZTENS a lightweight_charts _single_datetime_format logikával
+        (pd.to_datetime(str).timestamp()), így a JS series.update({time:
+        epoch_sec}) pontosan ugyanazt a time-ot látja, mint a history setData().
+        """
+        if isinstance(ts_raw, (int, float)):
+            return int(ts_raw)
+        if isinstance(ts_raw, str):
+            try:
+                dt = datetime.strptime(ts_raw, '%Y-%m-%d %H:%M:%S')
+                return int(dt.timestamp())
+            except ValueError:
+                pass
+        return int(time.time())
+
+    def _zmq_listener(self):
+        """ZMQ SUB thread — hallgat a bridge PUB 5557-en (topic=HUD)."""
+        context = zmq.Context()
+        context.setsockopt(zmq.RECONNECT_IVL, 1000)
+        context.setsockopt(zmq.RECONNECT_IVL_MAX, 5000)
+        socket = context.socket(zmq.SUB)
+        socket.setsockopt(zmq.RECONNECT_IVL, 1000)
+        socket.setsockopt(zmq.RECONNECT_IVL_MAX, 5000)
+        socket.setsockopt(zmq.LINGER, 0)
+        socket.connect(f"tcp://{self.zmq_host}:{self.zmq_port}")
+        socket.setsockopt_string(zmq.SUBSCRIBE, "HUD")
+        socket.setsockopt(zmq.RCVTIMEO, 1000)
+        print(f"[WS-Bridge ZMQ] SUB → tcp://{self.zmq_host}:{self.zmq_port}", flush=True)
+        time.sleep(0.5)
+        while self.running:
+            latest = None
+            try:
+                while True:
+                    try:
+                        msg = socket.recv_string(flags=zmq.NOBLOCK)
+                        latest = msg
+                    except zmq.Again:
+                        break
+            except Exception:
+                pass
+            if latest:
+                try:
+                    payload = latest[4:] if latest.startswith("HUD ") else latest
+                    data = json.loads(payload)
+                    ts_raw = data.get('timestamp') or data.get('ts')
+                    if ts_raw:
+                        data['timestamp_epoch'] = self._convert_timestamp(ts_raw)
+                    self.latest_data = data
+                except (json.JSONDecodeError, ValueError) as e:
+                    print(f"[WS-Bridge ZMQ] JSON hiba: {e}", flush=True)
+            else:
+                time.sleep(0.05)
+
+    async def _ws_handler(self, websocket):
+        """WebSocket handler — küldi az élő tick-eket a frontend-nek."""
+        print(f"[WS-Bridge] Új WS kliens csatlakozott", flush=True)
+        self.connected_clients.add(websocket)
+        try:
+            last_sent_epoch = 0
+            while self.running:
+                if self.latest_data and 'timestamp_epoch' in self.latest_data:
+                    ts_epoch = self.latest_data['timestamp_epoch']
+                    if ts_epoch != last_sent_epoch:
+                        payload = json.dumps({"type": "update", "data": self.latest_data})
+                        await websocket.send(payload)
+                        last_sent_epoch = ts_epoch
+                await asyncio.sleep(0.03)  # ~33fps
+        except websockets.ConnectionClosed:
+            print("[WS-Bridge] WS kliens lecsatlakozott", flush=True)
+        except Exception as e:
+            print(f"[WS-Bridge] WS hiba: {e}", flush=True)
+        finally:
+            self.connected_clients.discard(websocket)
+
+    def _run(self):
+        """Fő thread — ZMQ listener (sub-thread) + asyncio WS szerver."""
+        zmq_t = threading.Thread(target=self._zmq_listener, daemon=True)
+        zmq_t.start()
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        print(f"[WS-Bridge] WS szerver: ws://{self.ws_host}:{self.ws_port}", flush=True)
+
+        async def serve():
+            async with websockets.serve(self._ws_handler, self.ws_host, self.ws_port):
+                await asyncio.Future()
+
+        try:
+            self._loop.run_until_complete(serve())
+        except Exception as e:
+            print(f"[WS-Bridge] Szerver leállt: {e}", flush=True)
+        finally:
+            self._loop.close()
+
+
 class TimeframeAggregator:
     """M1 gyertyák → aggregált timeframe barok (M2/M3/M5/M15/M30/H1).
 
@@ -450,22 +602,9 @@ class TVChartStandalone(QMainWindow):
             self.chart.horizontal_line(0.0, color='firebrick', width=1, style='dashed', text=f'PS{i+1}')
             for i in range(15)
         ]
-        # Ár-változás követés (price cache) a pozíció/pending/bid/SR vonalakhoz.
-        # Csak akkor hívunk line.update()-et, ha az ár ténylegesen MEGVÁLTOZOTT.
-        # A belépési árak RÖGZÍTETTEK — nem változnak tick-ről tick-re.
-        # Korábban _sync_lines minden aktív pozíciót frissített minden tick-nél
-        # (még ha az ár nem is változott) → ~30,000 felesleges updatePoints JS
-        # hívás 27 perc alatt → Chromium JS halom felhalmozódás → Zygote halál.
-        # Most: price cache dict (index → utolsó küldött ár). Csak ár-változás =
-        # IPC. Belépési árak fixek → első megjelenítés után 0 update/tick.
-        self._pc_pos_long = {}
-        self._pc_pos_short = {}
-        self._pc_pend_limit_long = {}
-        self._pc_pend_limit_short = {}
-        self._pc_pend_stop_long = {}
-        self._pc_pend_stop_short = {}
-        self._pc_bid = 0.0
-        self._pc_sr = {}  # SR vonal key → utolsó ár
+        # Price cache dict-ek ELTÁVOLÍTVA — a JS ws_client.js kezeli a price
+        # cache-t (pcBid, pcSr, pcPos, pcPend) a böngésző saját kontextusában.
+        # A Python on_data() nem hív line.update()-et — ZERO IPC tick-enként.
 
 
 
@@ -484,9 +623,15 @@ class TVChartStandalone(QMainWindow):
         self.shortcut_r.activated.connect(self._reset_zoom)
 
 
-        # === ZMQ THREAD ===
+        # === ZMQ THREAD (Qt label + M1 cache — NEM frissíti a chartot) ===
         self.zmq_thread = ZMQReceiverThread(port=ZMQ_PORT, host=ZMQ_HOST)
         self.zmq_thread.data_received.connect(self.on_data)
+
+        # === WS BRIDGE THREAD (chart frissítés — ZERO IPC tick-enként) ===
+        # A Chromium JS saját kontextusában nyit WebSocket-et, és a JS
+        # event loop frissíti a chartot. Ez VÁLTJA KI a per-tick
+        # runJavaScript IPC-t (~5,500/23p → Zygote crash).
+        self.ws_bridge = WSBridgeThread()
 
         # === loadFinished: (1) ResizeObserver, (2) history, (3) ZMQ start, (4) diag ===
         def _on_load_finished():
@@ -519,8 +664,14 @@ class TVChartStandalone(QMainWindow):
                 ''')
             except Exception as e:
                 print(f"[TV-Chart ResizeObserver] injektálás sikertelen: {e}", flush=True)
+            # === WS KLIENT JS INJEKTÁLÁS (EGYSZER — utána ZERO IPC tick-enként) ===
+            # Ez a kulcs: a Chromium JS saját kontextusában nyit WebSocket-et,
+            # és az onmessage handler frissíti a chartot. A Python on_data()
+            # NEM hív run_script()-et tick-enként — csak M1 cache + Qt label.
+            QTimer.singleShot(200, self._inject_ws_client)
             QTimer.singleShot(500, self._load_history)
             QTimer.singleShot(1500, self.zmq_thread.start)
+            QTimer.singleShot(1500, self.ws_bridge.start)  # WS szerver
             QTimer.singleShot(3000, self._periodic_diag)
             # Watchdog timer — 5s-onként figyeli hogy a chart él-e
             # (a 'chart eltűnik 5 perc múlta' hiba diagnosztikája)
@@ -530,6 +681,51 @@ class TVChartStandalone(QMainWindow):
             self.watchdog_timer.start(15000)  # 15s (callback timeout 10s-sel → max 25s detektálás)
 
         self.chart.get_webview().loadFinished.connect(_on_load_finished)
+
+
+    def _inject_ws_client(self):
+        """WS kliens JS injektálása — EGYSZER, a loadFinished után.
+
+        EZ A ZYGOTE CRASH VÉGSŐ FIXE. A JS saját kontextusában nyit WebSocket-et
+        (böngésző natív hálózat, NEM Python→Chromium IPC), és az onmessage handler
+        frissíti a chartot (candle + vonalak). A Python on_data() NEM hív
+        run_script()-et tick-enként — csak M1 cache + Qt label frissít.
+
+        IPC profil: 1× run_script (injektálás) → utána 0 IPC/tick.
+        JS fájl: ws_client.js (ugyanabban a mappában).
+        """
+        line_ids = {
+            'bid': self.bid_line.id,
+            'res_micro': self.res_micro_line.id,
+            'sup_micro': self.sup_micro_line.id,
+            'res_sec': self.res_sec_line.id,
+            'sup_sec': self.sup_sec_line.id,
+            'res_ter': self.res_ter_line.id,
+            'sup_ter': self.sup_ter_line.id,
+            'pos_long': [l.id for l in self.pos_long_lines],
+            'pos_short': [l.id for l in self.pos_short_lines],
+            'pend_limit_long': [l.id for l in self.pending_limit_long],
+            'pend_limit_short': [l.id for l in self.pending_limit_short],
+            'pend_stop_long': [l.id for l in self.pending_stop_long],
+            'pend_stop_short': [l.id for l in self.pending_stop_short],
+        }
+        config_json = json.dumps({
+            'chartId': self.chart.id,
+            'lineMap': line_ids,
+            'wsUrl': f'ws://{WS_HOST}:{WS_PORT}',
+        })
+        # JS betöltése fájlból (ws_client.js) + config behelyettesítés
+        ws_js_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ws_client.js')
+        try:
+            with open(ws_js_path, 'r') as f:
+                js = f.read().replace('__CONFIG__', config_json)
+            self.chart.run_script(js)
+            print(f"[TV-Chart] ✅ WS kliens JS injektálva (chartId={self.chart.id}, "
+                  f"ws=ws://{WS_HOST}:{WS_PORT})", flush=True)
+        except FileNotFoundError:
+            print(f"[TV-Chart] ❌ ws_client.js nem található: {ws_js_path}", flush=True)
+        except Exception as e:
+            print(f"[TV-Chart] ❌ WS kliens injektálás hiba: {e}", flush=True)
 
 
     def _load_history(self):
@@ -661,81 +857,15 @@ class TVChartStandalone(QMainWindow):
             bar_time, bar_ohlc, _ = self._tf_agg.add_bar(ts_str, m1_ohlc)
             candle_s = pd.Series({'time': bar_time, **bar_ohlc})
         candle_s.name = None
-        # === JS BATCH BUFFER (gyökérok fix: ~128 IPC/tick → 1 IPC/tick) ===
-        # Korábban minden tick-nél ~128 külön runJavaScript IPC hívás történt
-        # (1 candle + 6 SR + 30+30 pozíció + 15×4 pending = 127 vonal).
-        # Ez okozta a ~10 perces Zygote crash-t (IPC sor telítődés).
-        # Megoldás: bulk_run context manager — összes JS EGY IPC hívásban.
-        # + skip 0.0: csak tényleges értékű vonalakat frissítünk (120 üres
-        #   vonal update-je elhagyva = hatalmas pazarlás volt).
+        # === CHART FRISSÍTÉS: WebSocket-en keresztül (ZERO IPC tick-enként) ===
+        # A WSBridgeThread saját ZMQ SUB-jából push-olja a tick-et a böngészőbe,
+        # a JS onmessage handler frissíti a chartot (candle + vonalak + price cache).
+        # Itt NINCS run_script hívás — csak M1 cache + Qt label.
+        # Lásd: _inject_ws_client() és ws_client.js
+        # (A korábbi bulk_run blokk ~1 IPC/tick volt → ez is okozta a Zygote
+        # crash-t. A WS hybrid ZERO IPC/tick — a JS saját event loop-ja frissít.)
         self.last_m1_time = ts_str
-        prev_bar = getattr(self, '_prev_bar_time', None)
-        with self.bid_line.bulk_run:
-            # 1) Candle update (Python DataFrame azonnal, JS batched)
-            self.chart.update(candle_s)
-            # 2) Új bar detektálás (window._nBars auto-scroll)
-            if prev_bar is not None and bar_time != prev_bar:
-                self.chart.run_script(f'window._nBars = window._nBars + 1;')
-            # 3) Bid vonal — csak ár-változás esetén (price cache)
-            bid_val = data.get('bid', price)
-            if bid_val and float(bid_val) > 0:
-                bv = float(bid_val)
-                if self._pc_bid != bv:
-                    self.bid_line.update(bv)
-                    self._pc_bid = bv
-            # 4) Pivot/SR vonalak — csak ár-változás esetén (price cache)
-            for key, line in [('res_micro', self.res_micro_line),
-                              ('sup_micro', self.sup_micro_line),
-                              ('res_sec', self.res_sec_line),
-                              ('sup_sec', self.sup_sec_line),
-                              ('res_ter', self.res_ter_line),
-                              ('sup_ter', self.sup_ter_line)]:
-                pv = data.get(key, 0.0)
-                if pv and float(pv) > 0:
-                    pv = float(pv)
-                    if self._pc_sr.get(key) != pv:
-                        line.update(pv)
-                        self._pc_sr[key] = pv
-            # 5-6) Pozíció + Pending vonalak — ÁR-VÁLTOZÁS KÖVETÉS
-            # Csak akkor hívunk line.update()-et, ha az ár ténylegesen megváltozott.
-            # Belépési árak RÖGZÍTETTEK → első megjelenítés után 0 update/tick.
-            # Bezárult pozíció: ár → 0 = változás → elrejtés EGYSZER.
-            # Új pozíció: 0 → ár = változás → megjelenítés EGYSZER.
-            # Ez drasztikusan csökkenti a JS halom terhelést (27 perc crash → órák).
-            def _sync_lines(lines, new_vals, pc):
-                new_idx = set(range(len(new_vals)))
-                # Bezárult pozíciók elrejtése (csak ha eddig látható volt)
-                for i in list(pc.keys()):
-                    if i not in new_idx and pc[i] is not None:
-                        lines[i].update(0.0)
-                        pc[i] = None
-                # Aktív pozíciók: csak ár-változás esetén update
-                for i in new_idx:
-                    p = new_vals[i]
-                    if pc.get(i) != p:
-                        lines[i].update(p)
-                        pc[i] = p
-
-            pos_types = data.get('pos_types', [0])
-            pos_prices = data.get('pos_prices', [0.0])
-            longs = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == 1 and pp > 0]
-            shorts = [float(pp) for pt, pp in zip(pos_types, pos_prices) if pt == -1 and pp > 0]
-            _sync_lines(self.pos_long_lines, longs, self._pc_pos_long)
-            _sync_lines(self.pos_short_lines, shorts, self._pc_pos_short)
-            pending_types = data.get('pending_types', [0])
-            pending_prices = data.get('pending_prices', [0.0])
-            pend_limit_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 2 and pp > 0]
-            pend_limit_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 3 and pp > 0]
-            pend_stop_long = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 4 and pp > 0]
-            pend_stop_short = [float(pp) for pt, pp in zip(pending_types, pending_prices) if pt == 5 and pp > 0]
-            _sync_lines(self.pending_limit_long, pend_limit_long, self._pc_pend_limit_long)
-            _sync_lines(self.pending_limit_short, pend_limit_short, self._pc_pend_limit_short)
-            _sync_lines(self.pending_stop_long, pend_stop_long, self._pc_pend_stop_long)
-            _sync_lines(self.pending_stop_short, pend_stop_short, self._pc_pend_stop_short)
         self._prev_bar_time = bar_time
-        # === END JS BATCH ===
-
-
 
         # === PREDICTION CACHE (HOLD mode) ===
         # Az info_label_1 frissítéshez szükséges: ha nincs új prediction,
@@ -848,6 +978,7 @@ class TVChartStandalone(QMainWindow):
         self.chart.run_script(f'''
         (function() {{
             window._nBars = {_n_bars};
+            window._tf_key = '{tf_key}';  // WS kliens: csak M1 módban frissít candle-t
             window._isAttached = true;
             var mainChart = window['{_main_id}'];
             if (mainChart && mainChart.chart) {{
@@ -1089,6 +1220,7 @@ class TVChartStandalone(QMainWindow):
 
     def closeEvent(self, event):
         self.zmq_thread.stop()
+        self.ws_bridge.stop()
         event.accept()
 
 
