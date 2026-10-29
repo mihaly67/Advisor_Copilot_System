@@ -453,7 +453,10 @@ class TVChartStandalone(QMainWindow):
 
 
         # === LEGEND (OHLC) ===
-        self._symbol = 'XAUUSD'
+        # Az INSTRUMENT env-ből vesszük a kezdő symbol-t (konzisztencia).
+        # A bridge első tick-nél felülírja a valós symbol-lal (data['symbol']).
+        # Korábban hardcoded 'XAUUSD' volt — BTCUSD chart tévesen XAUUSD-t mutatott.
+        self._symbol = os.environ.get('INSTRUMENT', 'BTCUSD').upper()
         self.chart.legend(visible=True, ohlc=True, percent=False, lines=False,
                           color='rgb(191, 195, 203)', font_size=12, text=self._symbol)
 

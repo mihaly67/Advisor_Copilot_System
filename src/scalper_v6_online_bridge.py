@@ -128,6 +128,12 @@ class DollarBarAggregator:
         df = pd.DataFrame(self.bars)
         df['ts'] = pd.to_datetime(df['ts'], unit='ms', utc=True)
         df = df.set_index('ts')
+        # Deduplikálás: history (init_from_history) + élő tick-ek átfedése
+        # esetén duplikált timestamp lehet az index-ben → "cannot reindex on an
+        # axis with duplicate labels" hiba a build_features/regime_filter-ben.
+        # Ez XAUUSD-ra váltáskor is előfordulhat (history + élő timestamp átfedés).
+        # Az utolsó érték marad (keep='last') — a legfrissebb bar a releváns.
+        df = df[~df.index.duplicated(keep='last')]
         df['atr'] = df['high'] - df['low']
         df['atr_pct'] = df['atr'] / df['close']
         df['ret'] = df['close'].pct_change()
