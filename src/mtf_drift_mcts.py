@@ -107,27 +107,41 @@ def _mcts_rollout_kernel(
 
         signed_dp = drift_sign * dp
 
+        carry_base = (
+            max(0.0, -counter_pl) * 0.08 + max(0.0, counter_lots - 0.01) * 32.0
+        ) * max(0.30, mtf_strength)
+        unlock_trend = 0.01 if (counter_lots >= 0.02 and counter_pl <= -3.0) else 0.0
+
         if arm == 0:  # ALLOW_BOTH
             sim_counter = counter_lots + 0.02
             sim_trend = trend_lots + 0.01
-            pen = 0.40 if counter_lots > 0.0 else 0.0
+            pen = 0.45 + carry_base * 1.15 if counter_lots > 0.0 else 0.0
             ev = (sim_trend * signed_dp - sim_counter * signed_dp) * mult - pen
         elif arm == 1:  # TREND_ONLY
             sim_counter = counter_lots
-            sim_trend = trend_lots + 0.02
-            ev = (sim_trend * signed_dp - sim_counter * signed_dp) * mult
+            sim_trend = trend_lots
+            ev = (sim_trend * signed_dp - sim_counter * signed_dp) * mult - carry_base
         elif arm == 2:  # PRUNE_LIGHT
             cut_ratio = 0.38
-            cut_cost = max(0.0, -counter_pl * cut_ratio) if counter_pl < -1.5 else 0.45
+            # Sunk-cost mentes opciós költség (korlátozva) + megmaradó tőkelekötési kockázat
+            opt_cost = min(1.50, max(0.25, -counter_pl * 0.035)) if counter_pl < -0.8 else 0.25
             sim_counter = max(0.0, counter_lots * (1.0 - cut_ratio))
-            sim_trend = trend_lots + 0.02
-            ev = (sim_trend * signed_dp - sim_counter * signed_dp) * mult - cut_cost * 0.30
+            sim_trend = trend_lots + unlock_trend
+            ev = (
+                (sim_trend * signed_dp - sim_counter * signed_dp) * mult
+                - carry_base * (1.0 - cut_ratio)
+                - opt_cost * cut_ratio
+            )
         else:  # PRUNE_HEAVY
             cut_ratio = 0.68
-            cut_cost = max(0.0, -counter_pl * cut_ratio) if counter_pl < -2.5 else 0.75
+            opt_cost = min(2.20, max(0.40, -counter_pl * 0.035)) if counter_pl < -1.5 else 0.40
             sim_counter = max(0.0, counter_lots * (1.0 - cut_ratio))
-            sim_trend = trend_lots + 0.025
-            ev = (sim_trend * signed_dp - sim_counter * signed_dp) * mult - cut_cost * 0.35
+            sim_trend = trend_lots + (unlock_trend * 1.5)
+            ev = (
+                (sim_trend * signed_dp - sim_counter * signed_dp) * mult
+                - carry_base * (1.0 - cut_ratio)
+                - opt_cost * cut_ratio
+            )
 
         idx_v = visits[arm]
         arm_evs[arm, idx_v] = ev
@@ -196,8 +210,8 @@ def _combinatorial_subset_prune_kernel(
                 cut_lots += lots[i]
                 cut_pnl += pnls[i]
                 cut_cnt += 1
-                if ages[i] >= 120.0:
-                    age_bonus += 0.12
+                if ages[i] >= 90.0:
+                    age_bonus += 0.22
 
         if total_lots > 1e-6 and (cut_lots / total_lots) > max_cut_frac + 0.05:
             continue
@@ -206,10 +220,13 @@ def _combinatorial_subset_prune_kernel(
         ev_rem = (trend_lots - rem_lots) * expected_signed_dp * mult
         tail_rem = (trend_lots - rem_lots) * tail_signed_dp * mult
 
-        # Realizált vágási költség súlya (veszteség esetén büntetés, nyereség esetén enyhe jutalom)
-        realized_term = cut_pnl * 0.45 if cut_pnl < 0.0 else cut_pnl * 0.65
-        # Margin/slot felszabadulási prémium túlzsúfolt könyvnél
-        relief = 0.18 * float(cut_cnt) + age_bonus
+        # Sunk-cost mentes opciós veszteség-korlát + stratégiai hely/margin felszabadító prémium
+        realized_term = (
+            -min(1.65 * float(cut_cnt), abs(cut_pnl) * 0.14)
+            if cut_pnl < 0.0
+            else cut_pnl * 0.65
+        )
+        relief = 0.55 * float(cut_cnt) + age_bonus
 
         obj = ev_rem + cvar_lambda * tail_rem + realized_term + relief
         if obj > best_obj:
@@ -217,6 +234,209 @@ def _combinatorial_subset_prune_kernel(
             best_mask = mask
 
     return best_mask, (best_obj - base_obj)
+
+
+TACTICAL_ARMS = (
+    "HOLD_WAVE",
+    "SCALE_IN_TREND",
+    "PLACE_PULLBACK_LIMIT",
+    "DEPLOY_CTR_TRAPS",
+    "HARVEST_KEEP_CTR",
+    "PRUNE_LOSER",
+)
+
+
+@njit(cache=True, fastmath=True)
+def _tactical_wave_mcts_kernel(
+    playbook_id: int,
+    target_lots_u: float,
+    trap_target: float,
+    trail_patience: float,
+    sig_dir: int,
+    comp_score: float,
+    flow_score: float,
+    mtf_strength: float,
+    step_vol: float,
+    spread_px: float,
+    lot_unit: float,
+    mult: float,
+    buy_lots: float,
+    sell_lots: float,
+    buy_pl: float,
+    sell_pl: float,
+    tot_pl: float,
+    peak_pl: float,
+    n_trend: int,
+    n_counter: int,
+    same_near: int,
+    has_trend_pend: int,
+    n_ctr_pends: int,
+    atr_px: float,
+    n_rollouts: int,
+    horizon: int,
+    seed: int,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Meta-NN Playbook által vezérelt 6-karú Numba-JIT UCB1-Tuned MCTS taktikai végrehajtó.
+    Karok:
+      0 = HOLD_WAVE
+      1 = SCALE_IN_TREND (piaci ráépítés trendirányba)
+      2 = PLACE_PULLBACK_LIMIT (visszahúzás-váró LIMIT trendirányba)
+      3 = DEPLOY_CTR_TRAPS (1-2 ellenoldali visszapattanás-csapda LIMIT)
+      4 = HARVEST_KEEP_CTR (nyerő oldal aratása, ellenoldali csapdák MEGTARTÁSA)
+      5 = PRUNE_LOSER (toxikus ellentrendű pozíció vágása)
+    """
+    np.random.seed(seed)
+    eligible = np.zeros(6, dtype=np.int64)
+    eligible[0] = 1  # HOLD_WAVE mindig választható
+
+    trend_lots = buy_lots if sig_dir >= 0 else sell_lots
+    counter_lots = sell_lots if sig_dir >= 0 else buy_lots
+    counter_pl = sell_pl if sig_dir >= 0 else buy_pl
+    trend_pl = buy_pl if sig_dir >= 0 else sell_pl
+    dir_sign = float(sig_dir)
+
+    max_trend_u = max(1, min(4, int(round(target_lots_u))))
+    if playbook_id == 0:  # STAND_DOWN
+        if n_counter > 0 and counter_pl < -1.85:
+            eligible[5] = 1
+    else:
+        # Szigoru pyramiding: piaci raepites csak valodi osszhang + pluszos kosar mellett (vege a vak Press=30 sorozasnak!)
+        strong_align = (abs(comp_score) >= 0.34) and ((comp_score * dir_sign) > 0) and ((flow_score * dir_sign) >= 0.08 or mtf_strength >= 0.32)
+        pyramid_ok = (n_trend == 0) or (trend_pl >= 1.15 * float(n_trend) and strong_align)
+        if sig_dir != 0 and playbook_id in (2, 3) and pyramid_ok and n_trend < max_trend_u and same_near == 0 and (n_trend + n_counter) < 5:
+            eligible[1] = 1
+        elif sig_dir != 0 and playbook_id == 1 and (n_trend + n_counter) == 0 and same_near == 0 and abs(comp_score) >= 0.28:
+            eligible[1] = 1
+
+        if sig_dir != 0 and playbook_id in (1, 2, 3) and n_trend < 3 and has_trend_pend == 0 and (n_trend + n_counter) < 5:
+            eligible[2] = 1
+
+        # Barmilyen nyitott pozicional vagy belépésnel tamogatott ketoldali pending-vedelem (ha n_counter == 0)
+        max_ctr_want = min(2 if playbook_id in (1, 4) else 1, max(0, int(round(trap_target))))
+        if (n_trend > 0 or sig_dir != 0) and n_counter == 0 and max_ctr_want > 0 and n_ctr_pends < max_ctr_want:
+            eligible[3] = 1
+
+        # Korai aratas csak RANGE-ben (1.55+) vagy HARVEST playbooknal, trendben csak visszahuzasra
+        drawdown_from_peak = max(0.0, peak_pl - tot_pl)
+        retrace_hit = (peak_pl >= max(5.2, 2.3 * atr_px) and drawdown_from_peak >= max(1.6, (1.0 - trail_patience) * 0.48 * peak_pl))
+        if (n_trend + n_counter) > 0:
+            if playbook_id == 4 and tot_pl > 0.45:
+                eligible[4] = 1
+            elif playbook_id == 1 and tot_pl >= 1.55:
+                eligible[4] = 1
+            elif playbook_id in (2, 3) and retrace_hit:
+                eligible[4] = 1
+
+        if n_counter > 0 and counter_pl <= -1.75 and (abs(comp_score) >= 0.18 or mtf_strength >= 0.22):
+            eligible[5] = 1
+
+    visits = np.zeros(6, dtype=np.int64)
+    totals = np.zeros(6, dtype=np.float64)
+    sq_totals = np.zeros(6, dtype=np.float64)
+    arm_evs = np.zeros((6, n_rollouts), dtype=np.float64)
+
+    t_scale = 1.0 / math.sqrt(2.0)
+    base_drift = dir_sign * max(0.0, abs(comp_score) * 0.60 + abs(flow_score) * 0.40) * step_vol * 0.68
+    jump_prob = 0.05 + 0.08 * min(1.0, abs(comp_score))
+    cost_open = spread_px * lot_unit * mult * 1.15
+
+    for r in range(n_rollouts):
+        arm = -1
+        for a in range(6):
+            if eligible[a] == 1 and visits[a] == 0:
+                arm = a
+                break
+        if arm < 0:
+            ln_r = math.log(float(max(2, r)))
+            best_ucb = -1e18
+            arm = 0
+            for a in range(6):
+                if eligible[a] == 0:
+                    continue
+                v = float(visits[a])
+                mean_a = totals[a] / v
+                var_a = max(0.0, (sq_totals[a] / v) - mean_a * mean_a)
+                v_term = var_a + math.sqrt(2.0 * ln_r / v)
+                explore = math.sqrt((ln_r / v) * min(0.50, v_term))
+                ucb = mean_a + 1.45 * explore
+                if ucb > best_ucb:
+                    best_ucb = ucb
+                    arm = a
+
+        dp = 0.0
+        max_up = 0.0
+        max_dn = 0.0
+        for s in range(horizon):
+            z = np.random.normal(0.0, 1.0)
+            chi2_4 = (
+                np.random.normal(0.0, 1.0) ** 2
+                + np.random.normal(0.0, 1.0) ** 2
+                + np.random.normal(0.0, 1.0) ** 2
+                + np.random.normal(0.0, 1.0) ** 2
+            )
+            t_shock = z / math.sqrt(max(1e-6, chi2_4 * 0.25)) * t_scale
+            jump = 0.0
+            if np.random.random() < jump_prob:
+                j_dir = dir_sign if (dir_sign != 0.0 and np.random.random() < 0.78) else (-dir_sign if dir_sign != 0.0 else (1.0 if np.random.random() < 0.5 else -1.0))
+                jump = j_dir * step_vol * (1.3 + np.random.random() * 1.4)
+            step_move = base_drift + step_vol * t_shock + jump
+            dp += step_move
+            signed_cur = dir_sign * dp if sig_dir != 0 else dp
+            if signed_cur > max_up:
+                max_up = signed_cur
+            if signed_cur < max_dn:
+                max_dn = signed_cur
+
+        signed_dp = dir_sign * dp if sig_dir != 0 else 0.0
+        net_live_lots = trend_lots - counter_lots
+        retrace_gap = max(0.0, max_up - signed_dp)
+
+        if arm == 0:  # HOLD_WAVE
+            ev = tot_pl + net_live_lots * signed_dp * mult
+            if playbook_id == 3 and eligible[1] == 1 and n_trend < max_trend_u:
+                ev -= 0.45
+        elif arm == 1:  # SCALE_IN_TREND
+            ev = tot_pl + (net_live_lots + lot_unit) * signed_dp * mult - cost_open
+            if playbook_id == 3:
+                ev += 0.35 * max(0.0, comp_score * dir_sign)
+        elif arm == 2:  # PLACE_PULLBACK_LIMIT
+            dip_thr = -max(0.75, 0.75 * atr_px)
+            filled = 1.0 if max_dn <= dip_thr else 0.0
+            ev = tot_pl + net_live_lots * signed_dp * mult + filled * max(0.0, signed_dp - dip_thr) * lot_unit * mult - 0.15 * filled * cost_open
+        elif arm == 3:  # DEPLOY_CTR_TRAPS
+            trap_dist = max(1.30, 1.35 * atr_px)
+            bounce_gain = max(0.0, retrace_gap - spread_px) if max_up >= trap_dist else 0.0
+            ctr_ev = bounce_gain * lot_unit * mult - 0.10 * cost_open
+            if max_up >= trap_dist and signed_dp > max_up * 0.85:
+                overshoot = max(0.0, signed_dp - trap_dist)
+                ctr_ev -= overshoot * lot_unit * mult * 0.55
+            ev = tot_pl + net_live_lots * signed_dp * mult + ctr_ev + (0.28 if playbook_id in (3, 4) else 0.05)
+        elif arm == 4:  # HARVEST_KEEP_CTR
+            trap_keep_ev = (0.35 * retrace_gap * lot_unit * mult) if n_ctr_pends > 0 else 0.0
+            ev = tot_pl + trap_keep_ev - (0.30 if playbook_id in (2, 3) and tot_pl < 4.5 else 0.0)
+        else:  # PRUNE_LOSER
+            ev = (tot_pl - counter_pl * 0.5) + (trend_lots - 0.5 * counter_lots) * signed_dp * mult - abs(counter_pl) * 0.25
+
+        idx_v = visits[arm]
+        arm_evs[arm, idx_v] = ev
+        visits[arm] = idx_v + 1
+        totals[arm] += ev
+        sq_totals[arm] += ev * ev
+
+    means = np.full(6, -1e9, dtype=np.float64)
+    cvars = np.zeros(6, dtype=np.float64)
+    for a in range(6):
+        v = visits[a]
+        if eligible[a] == 1 and v > 0:
+            means[a] = totals[a] / float(v)
+            vals = np.sort(arm_evs[a, :v])
+            tail_n = max(1, int(math.ceil(0.05 * float(v))))
+            tsum = 0.0
+            for k in range(tail_n):
+                tsum += vals[k]
+            cvars[a] = tsum / float(tail_n)
+    return means, cvars, visits, eligible
 
 
 def _resample_ohlc(bars: List[Dict], tf_minutes: int) -> List[Dict]:
@@ -331,9 +551,9 @@ class MTFDriftAnalyzer:
         score = (weighted / weights) if weights > 0 else 0.0
         strength = min(1.0, abs(score))
 
-        if score >= 0.32:
+        if score >= 0.18:
             bias = "BULLISH"
-        elif score <= -0.32:
+        elif score <= -0.18:
             bias = "BEARISH"
         else:
             bias = "NEUTRAL"
@@ -373,6 +593,10 @@ class MCTSTacticalSimulator:
             0.55,
             0.35,
         )
+        _ = _tactical_wave_mcts_kernel(
+            3, 3.0, 1.0, 0.70, 1, 0.55, 0.30, 0.60, 0.25, 0.12, 0.01, 100.0,
+            0.01, 0.0, 2.0, 0.0, 2.0, 2.0, 1, 0, 0, 0, 0, 1.2, 32, 8, 42
+        )
         cls._WARMED_UP = True
 
     @classmethod
@@ -394,7 +618,7 @@ class MCTSTacticalSimulator:
         if not cls._WARMED_UP:
             cls.warmup()
 
-        if mtf_bias == "NEUTRAL" or mtf_strength < 0.35:
+        if mtf_bias == "NEUTRAL" or mtf_strength < 0.18:
             return {
                 "best_action": "ALLOW_BOTH",
                 "raw_action": "ALLOW_BOTH",
@@ -436,7 +660,7 @@ class MCTSTacticalSimulator:
         raw_action = cls.RAW_ACTIONS[best_idx]
         best_action = "PRUNE_COUNTER" if raw_action in ("PRUNE_LIGHT", "PRUNE_HEAVY") else raw_action
 
-        prune_flag = (best_action == "PRUNE_COUNTER") and (mtf_strength >= 0.58)
+        prune_flag = (best_action == "PRUNE_COUNTER") and (mtf_strength >= 0.45)
         prune_tickets: List[int] = []
         if prune_flag and counter_positions:
             # Legfeljebb 12 jelölt (2^12 = 4096 részhalmaz < 0.3 ms Numba alatt)
@@ -459,9 +683,9 @@ class MCTSTacticalSimulator:
                 tail_signed_dp=float(tail_signed_dp),
                 mult=float(mult),
                 max_cut_frac=max_frac,
-                cvar_lambda=0.35,
+                cvar_lambda=0.55,
             )
-            if mask > 0 and gain > 0.15:
+            if mask > 0 and gain > 0.10:
                 for i in range(len(cands)):
                     if (mask >> i) & 1:
                         prune_tickets.append(int(cands[i]["ticket"]))
@@ -476,10 +700,245 @@ class MCTSTacticalSimulator:
         return {
             "best_action": best_action,
             "raw_action": raw_action,
-            "veto_counter": best_action in ("TREND_ONLY", "PRUNE_COUNTER") or mtf_strength >= 0.48,
+            "veto_counter": best_action in ("TREND_ONLY", "PRUNE_COUNTER") and mtf_strength >= 0.38,
             "prune_counter": bool(prune_flag and len(prune_tickets) > 0),
             "prune_tickets": prune_tickets,
             "cvar95": round(float(cvars[best_idx]), 2),
             "latency_ms": latency_ms,
             "scores": scores,
+        }
+
+    @classmethod
+    def plan_tactical_execution(
+        cls,
+        playbook_id: int,
+        target_lots: float,
+        trap_target: float,
+        trail_patience: float,
+        bid: float,
+        ask: float,
+        sig_dir: int,
+        comp_score: float,
+        flow_score: float,
+        mtf_strength: float,
+        sigma: float,
+        atr_m1: float,
+        symbol: str = "XAUUSD",
+        lot_unit: float = 0.01,
+        buy_lots: float = 0.0,
+        sell_lots: float = 0.0,
+        buy_pl: float = 0.0,
+        sell_pl: float = 0.0,
+        tot_pl: float = 0.0,
+        peak_pl: float = 0.0,
+        n_trend: int = 0,
+        n_counter: int = 0,
+        same_near: int = 0,
+        has_trend_pend: int = 0,
+        n_ctr_pends: int = 0,
+        target_price: float = 0.0,
+        same_pend_target: float = 1.0,
+        sens_dist_mult: float = 1.0,
+        max_pend_slots: int = 5,
+        n_same_pends: int = 0,
+        n_rollouts: int = 192,
+        rally_score: float = 0.0,
+        worst_bad_age_sec: float = 0.0,
+        r_15s: float = 0.0,
+        hmm_shock_against: bool = False,
+    ) -> Dict:
+        """Meta-NN Playbook által utasított kétoldali kombinatorikai MCTS végrehajtó terv."""
+        t0 = time.perf_counter()
+        if not cls._WARMED_UP:
+            cls.warmup()
+
+        mult = 1.0 if "BTC" in symbol else (10.0 if ("US500" in symbol or "SP500" in symbol) else 100.0)
+        px_s = 30.0 if "BTC" in symbol else (0.0008 if "EUR" in symbol else 1.0)
+        atr_px = max(0.55, float(atr_m1))
+        step_vol = max(0.08, float(sigma) * 1.45)
+        spread_px = max(0.02, float(ask - bid))
+        sens_m = max(0.60, min(1.85, float(sens_dist_mult)))
+
+        means, cvars, visits, eligible = _tactical_wave_mcts_kernel(
+            playbook_id=int(playbook_id),
+            target_lots_u=float(target_lots),
+            trap_target=float(trap_target),
+            trail_patience=float(trail_patience),
+            sig_dir=int(sig_dir),
+            comp_score=float(comp_score),
+            flow_score=float(flow_score),
+            mtf_strength=float(mtf_strength),
+            step_vol=float(step_vol),
+            spread_px=float(spread_px),
+            lot_unit=float(lot_unit),
+            mult=float(mult),
+            buy_lots=float(buy_lots),
+            sell_lots=float(sell_lots),
+            buy_pl=float(buy_pl),
+            sell_pl=float(sell_pl),
+            tot_pl=float(tot_pl),
+            peak_pl=float(peak_pl),
+            n_trend=int(n_trend),
+            n_counter=int(n_counter),
+            same_near=int(same_near),
+            has_trend_pend=int(has_trend_pend),
+            n_ctr_pends=int(n_ctr_pends),
+            atr_px=float(atr_px),
+            n_rollouts=int(max(48, n_rollouts)),
+            horizon=8,
+            seed=2026,
+        )
+
+        best_arm = 0
+        best_score = -1e18
+        scores_out = {}
+        for a in range(6):
+            if eligible[a] == 1 and visits[a] > 0:
+                sc = float(means[a] + 0.18 * min(0.0, cvars[a] - tot_pl))
+                scores_out[TACTICAL_ARMS[a]] = round(sc, 3)
+                if sc > best_score:
+                    best_score = sc
+                    best_arm = a
+
+        best_name = TACTICAL_ARMS[best_arm]
+        # Kétoldali pending védelem szabad darabszám- és súlyozás-elosztással (érzékenységi távolság!)
+        free_slots = max(0, int(max_pend_slots) - (int(n_same_pends) + int(n_ctr_pends)))
+        n_open_tot = int(n_trend + n_counter)
+
+        dom_dir = 1 if (buy_lots > sell_lots + 1e-6) else (-1 if (sell_lots > buy_lots + 1e-6) else int(sig_dir))
+        dom_pl = buy_pl if dom_dir == 1 else (sell_pl if dom_dir == -1 else tot_pl)
+        both_sides_open = (buy_lots > 1e-6 and sell_lots > 1e-6)
+        flow_against_dom = (dom_dir != 0) and (
+            (flow_score * dom_dir <= -0.10) or (comp_score * dom_dir <= -0.15) or (sig_dir == -dom_dir)
+        )
+        strong_align_m = (dom_dir != 0) and (
+            (float(comp_score) * dom_dir >= 0.34)
+            and ((float(flow_score) * dom_dir >= 0.08) or float(mtf_strength) >= 0.32)
+        )
+        atr_scale = min(1.25, max(1.0, (atr_px / px_s) / 1.2))
+        spike_signed = float(r_15s) * float(sig_dir) if sig_dir != 0 else 0.0
+        spike_opp_hard = (sig_dir != 0) and (spike_signed <= -0.90 * atr_scale)
+        spike_chase_hard = (sig_dir != 0) and (spike_signed >= 1.50 * atr_scale)
+
+        # DEFCON 1-2-3 Harcászati Védelmi Állapotgép (különbséget tesz éjjeli zaj és valós kitörés között)
+        defcon = 1
+        defcon_label = "DEFCON_1_OFFENSE"
+        is_breakout_ctx = (float(rally_score) >= 0.30) or (int(playbook_id) == 4)
+        # Korai visszavonás: ne álljon kint tartalék LIMIT, ha a meglévő előőrs elakadt vagy HMM rezsimsokk tört ellene!
+        cancel_same_pends = bool(
+            hmm_shock_against
+            or (
+                (not both_sides_open) and n_open_tot >= 1 and dom_dir != 0
+                and ((dom_pl <= -0.75 and flow_against_dom) or (dom_pl <= -1.60))
+            )
+        )
+        evacuate_bad_side = 0
+        hedge_stop = None
+
+        bad_wing_pl = min(buy_pl, sell_pl)
+        win_wing_pl = max(buy_pl, sell_pl)
+        if both_sides_open and bad_wing_pl <= -4.50 and win_wing_pl >= 0.80 and float(worst_bad_age_sec) >= 180.0:
+            # DEFCON 3: Valódi szárny-átvétel (nyertes >= +$0.80, elakadt >= 3 perc és <= -$4.50)
+            defcon = 3
+            defcon_label = "DEFCON_3_EVACUATE_BAD_WING"
+            cancel_same_pends = True
+            evacuate_bad_side = 1 if buy_pl < sell_pl else -1
+        elif (not both_sides_open) and n_open_tot >= 2 and dom_dir != 0 and (
+            (dom_pl <= -3.40)
+            or (is_breakout_ctx and dom_pl <= -2.40 and flow_against_dom)
+        ):
+            # DEFCON 2: Ék-fékezés -> azonos irányú rátöltés leállítása; STOP pajzs csak mély (-$5.80+, 4+ poz.) vészhelyzetben
+            defcon = 2
+            defcon_label = "DEFCON_2_WING_SHIFT"
+            cancel_same_pends = True
+            if n_open_tot >= 4 and dom_pl <= -5.80:
+                stop_d = max(2.40, min(3.60, 2.00 * sens_m * atr_px))
+                h_lot = round(lot_unit * 2.0, 2)
+                if dom_dir == 1:
+                    hedge_stop = ("SELL_STOP", round(bid - stop_d, 2), h_lot)
+                else:
+                    hedge_stop = ("BUY_STOP", round(ask + stop_d, 2), h_lot)
+
+        want_ctr = min(2 if playbook_id in (1, 4) else 1, max(0, int(round(trap_target))))
+        want_same = 0 if cancel_same_pends else min(2, max(0, int(round(same_pend_target))))
+        # Doktrína: vesztő/megerősítetlen előőrs mögé NE rakjon új azonos oldali tartalékot!
+        if n_open_tot >= 1 and dom_pl < 0.25 and (not strong_align_m):
+            want_same = 0
+        elif n_open_tot == 0:
+            want_same = min(want_same, 1) if (playbook_id != 0 and sig_dir != 0) else 0
+        if n_open_tot >= 3 and dom_dir != 0:
+            want_same = min(want_same, 1)
+
+        ctr_traps = []
+        same_traps = []
+        chop_trap_ok = (float(rally_score) >= 0.22) or (abs(float(comp_score)) >= 0.35) or (tot_pl >= 1.50) or (n_open_tot >= 2)
+        if playbook_id != 0 and dom_dir != 0 and free_slots > 0:
+            # 1) Ellenoldali védő pendingek: csak nyitott pozíció mellett (hídfő védelem / csapda)
+            if n_open_tot > 0 and n_counter == 0 and want_ctr > n_ctr_pends and chop_trap_ok:
+                c_dist1 = max(1.55, (1.35 if playbook_id == 1 else 1.75) * sens_m * atr_px)
+                c_dist2 = c_dist1 + max(1.25, 1.05 * sens_m * atr_px)
+                need_c = min(free_slots, want_ctr - n_ctr_pends)
+                if dom_dir > 0:
+                    px1 = float(target_price) if (ask + 1.15 <= target_price <= ask + 4.80) else (ask + c_dist1)
+                    px2 = max(px1 + 1.05, ask + c_dist2)
+                    c_kind, c_cands = "SELL_LIMIT", (px1, px2)
+                else:
+                    px1 = float(target_price) if (bid - 4.80 <= target_price <= bid - 1.15) else (bid - c_dist1)
+                    px2 = min(px1 - 1.05, bid - c_dist2)
+                    c_kind, c_cands = "BUY_LIMIT", (px1, px2)
+                w_lot = round(lot_unit * (2.0 if (n_open_tot >= 2 and free_slots == 1 and want_ctr >= 2) else 1.0), 2)
+                for p_c in c_cands[:need_c]:
+                    ctr_traps.append((c_kind, round(p_c, 2), w_lot))
+                    free_slots -= 1
+
+            # 2) Azonos oldali támogató pendingek (DEFCON 1-ben; csak biztosított hídfőhöz vagy 0 pozíciós lesálláshoz!)
+            _allow_same_traps = (
+                (not cancel_same_pends)
+                and free_slots > 0
+                and sig_dir != 0
+                and want_same > n_same_pends
+                and n_open_tot < 4
+                and (not (spike_signed <= -1.50 * atr_scale))
+            )
+            if _allow_same_traps:
+                s_dist1 = max(0.85, (0.75 if playbook_id == 1 else 0.90) * sens_m * atr_px)
+                s_dist2 = s_dist1 + max(0.95, 0.85 * sens_m * atr_px)
+                need_s = min(free_slots, want_same - n_same_pends)
+                if sig_dir > 0:
+                    s_kind, s_cands = "BUY_LIMIT", (bid - s_dist1, bid - s_dist2)
+                else:
+                    s_kind, s_cands = "SELL_LIMIT", (ask + s_dist1, ask + s_dist2)
+                for p_s in s_cands[:need_s]:
+                    same_traps.append((s_kind, round(p_s, 2), round(lot_unit, 2)))
+                    free_slots -= 1
+
+        # Piaci ék-támadás csak ha nincs friss 15s szembe- vagy kifulladt tüske; különben visszahúzódási lesállás (LIMIT)!
+        _spike_block_mkt = spike_opp_hard or spike_chase_hard
+        scale_in_dir = 0 if (defcon >= 2 or _spike_block_mkt) else (int(sig_dir) if best_arm == 1 else 0)
+        _want_pb_arm = (best_arm == 2) or (_spike_block_mkt and best_arm == 1 and not (spike_signed <= -1.50 * atr_scale))
+        pullback_dir = 0 if (cancel_same_pends or want_same == 0) else (int(sig_dir) if (_want_pb_arm or len(same_traps) > 0) else 0)
+        pullback_px = same_traps[0][1] if same_traps else (
+            round((bid - max(0.85, 0.80 * sens_m * atr_px)) if sig_dir > 0 else (ask + max(0.85, 0.80 * sens_m * atr_px)), 2)
+            if (pullback_dir != 0 and sig_dir != 0) else 0.0
+        )
+
+        return {
+            "tactical_arm": best_name,
+            "tactical_arm_id": best_arm,
+            "defcon": defcon,
+            "defcon_label": defcon_label,
+            "cancel_same_pends": cancel_same_pends,
+            "evacuate_bad_side": evacuate_bad_side,
+            "hedge_stop": hedge_stop,
+            "scale_in_dir": scale_in_dir,
+            "pullback_dir": pullback_dir,
+            "pullback_px": pullback_px,
+            "same_traps": same_traps,
+            "counter_traps": ctr_traps,
+            "sens_dist_atr": round(sens_m, 3),
+            "harvest_keep_ctr": bool(best_arm == 4),
+            "prune_loser": bool(best_arm == 5 or defcon == 3),
+            "cvar95": round(float(cvars[best_arm]), 2),
+            "scores": scores_out,
+            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 3),
         }

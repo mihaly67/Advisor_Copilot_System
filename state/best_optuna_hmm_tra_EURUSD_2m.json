@@ -1,0 +1,19 @@
+{
+  "symbol": "EURUSD",
+  "tf": "2m",
+  "type": "fast_micro",
+  "num_features": 10,
+  "num_heads": 3,
+  "seq_len": 4,
+  "oos_trades": 742,
+  "oos_winrate": 50.94,
+  "oos_pf": 1.12,
+  "oos_net_atr": 37.2,
+  "oos_auc": 0.5669,
+  "head_distribution": [
+    33.0,
+    34.1,
+    32.8
+  ],
+  "trained_at": "2026-11-20T21:08:17Z"
+}

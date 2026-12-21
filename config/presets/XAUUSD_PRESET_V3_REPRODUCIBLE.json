@@ -1,0 +1,93 @@
+{
+  "metadata": {
+    "symbol": "XAUUSD",
+    "name": "XAUUSD Reproducible Scalper State V3",
+    "version": "3.0.0",
+    "timestamp_iso": "2026-11-17T00:30:00+01:00",
+    "status": "VALIDATED_PRODUCTION",
+    "target_user_rule": "Déva vára principle - Never break working state"
+  },
+  "broker_specifications": {
+    "broker_company": "IC Markets (EU) Ltd",
+    "broker_server": "ICMarketsEU-Demo",
+    "symbol": "XAUUSD",
+    "description": "Gold vs US Dollar",
+    "base_currency": "XAU",
+    "profit_currency": "USD",
+    "margin_currency": "USD",
+    "digits": 2,
+    "point_size": 0.01,
+    "tick_size": 0.01,
+    "tick_value_1lot": 1.0000,
+    "contract_size": 100.00,
+    "point_value_1lot_usd": 1.0000,
+    "point_value_001lot_usd": 0.0100,
+    "dollar_move_1lot_usd": 100.00,
+    "dollar_move_001lot_usd": 1.0000,
+    "stops_level": 0,
+    "freeze_level": 0,
+    "execution_mode": "MARKET",
+    "volume_min": 0.01,
+    "volume_step": 0.01,
+    "volume_max": 100.00,
+    "live_spread_points_day": "8-20 (0.08$ - 0.20$)",
+    "live_spread_points_night": "30-40 (0.30$ - 0.40$)"
+  },
+  "bracket_parameters": {
+    "strategy": "Dual-sided Stop & Limit (Price Nose)",
+    "mode": "DUAL_OCO",
+    "offset_currency": "$",
+    "default_value": 0.00,
+    "auto_behavior": "Dynamic minimum distance = 1 point (_Point = 0.01$) directly on price nose (allowed by stops_level=0)",
+    "manual_override_min": 0.01,
+    "step": 0.01,
+    "range_min": 0.00,
+    "range_max": 999999.00,
+    "buy_bracket_layout": "BUY STOP above Ask + BUY LIMIT below Bid",
+    "sell_bracket_layout": "SELL STOP below Bid + SELL LIMIT above Ask",
+    "oco_logic": "Opposite pending leg cancelled via OrderDelete immediately upon trigger"
+  },
+  "grid_parameters": {
+    "target_total_range_usd": 5.00,
+    "layers": 5,
+    "min_dist_points": 100,
+    "min_dist_usd": 1.00,
+    "mult_start": 1.0,
+    "mult_step": 1.0,
+    "lot_size": 0.01,
+    "fire_mode_default": "STOP",
+    "entry_mode_default": "MARKET",
+    "layer_breakdown": [
+      {"layer": 1, "multiplier": 1.0, "distance_pts": 100, "distance_usd": 1.00, "lot": 0.01},
+      {"layer": 2, "multiplier": 2.0, "distance_pts": 200, "distance_usd": 2.00, "lot": 0.01},
+      {"layer": 3, "multiplier": 3.0, "distance_pts": 300, "distance_usd": 3.00, "lot": 0.01},
+      {"layer": 4, "multiplier": 4.0, "distance_pts": 400, "distance_usd": 4.00, "lot": 0.01},
+      {"layer": 5, "multiplier": 5.0, "distance_pts": 500, "distance_usd": 5.00, "lot": 0.01}
+    ],
+    "spin_control_config": {
+      "spin_min_dist": {"range": [1, 999999], "step": 1, "default": 100, "suffix": " pts"},
+      "spin_lot": {"range": [0.01, 1000.0], "step": 0.01, "default": 0.01, "suffix": " lots"},
+      "spin_mult_start": {"range": [0.0, 1000.0], "step": 0.1, "default": 1.0, "suffix": "x"},
+      "spin_mult_step": {"range": [0.0, 1000.0], "step": 0.1, "default": 1.0, "suffix": "x"},
+      "spin_layers": {"range": [1, 100], "step": 1, "default": 5, "suffix": " L"}
+    }
+  },
+  "ea_code_implementation": {
+    "ea_file": "/home/Jules/.wine/drive_c/Program Files/MetaTrader 5 IC Markets EU/MQL5/Indicators/Jules/Merkava_Behavioral_Profiler_v3.0_Online.mq5",
+    "compiled_binary": "/home/Jules/.wine/drive_c/Program Files/MetaTrader 5 IC Markets EU/MQL5/Indicators/Jules/Merkava_Behavioral_Profiler_v3.0_Online.ex5",
+    "include_fire_control": "/home/Jules/.wine/drive_c/Program Files/MetaTrader 5 IC Markets EU/MQL5/Indicators/Indicators/FireControl_v2_25.mqh",
+    "min_safety_rule": "double min_safety = (stops_level > 0) ? (stops_level * m_point) : m_point; // Exact 0.01$",
+    "bracket_threshold_rule": "if(bracket_dist >= 0.5 * _Point) dist = bracket_dist; else dist = _Point;",
+    "firegrid_distance_formula": "effective_spread = MathMax(real_spread, min_spread_points * m_point); current_mult = spread_mult_start + (i - 1) * spread_mult_step; dist = effective_spread * current_mult;"
+  },
+  "python_subsystem_wiring": {
+    "control_panel": "/data/LGBM_copilot/src/trading_panel/control_panel.py",
+    "live_data": "/data/LGBM_copilot/src/trading_panel/live_data.py",
+    "dummy_data": "/data/LGBM_copilot/src/trading_panel/dummy_data.py",
+    "main_entry": "/data/LGBM_copilot/src/trading_panel/main.py",
+    "start_script": "/data/LGBM_copilot/tv_hmm_start.sh",
+    "price_decimals": 2,
+    "contract_size": 100,
+    "price_detection_range": "1500.0 <= price < 4000.0"
+  }
+}

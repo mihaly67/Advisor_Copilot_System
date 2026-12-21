@@ -1,0 +1,82 @@
+{
+  "Optuna_Adv100_24h": {
+    "net_profit": 73.3,
+    "max_dd_usd": 48.09,
+    "profit_factor": 0.0,
+    "trades": 0,
+    "params": {
+      "max_pos": 7,
+      "lot_min": 0.01,
+      "lot_mult": 3,
+      "entry_mode": "instant_only",
+      "use_chart_smc": false,
+      "pend_dist_min": 16.0,
+      "pend_span": 44.0,
+      "tp_per_001": 0.0,
+      "pair_prune_min": 0.15,
+      "basket_tp": 0.0,
+      "arena_reset_loss": -25.0,
+      "lot_max": 0.03
+    }
+  },
+  "Optuna_Adv0_24h": {
+    "net_profit": 23.87,
+    "max_dd_usd": 8.79,
+    "profit_factor": 99.9,
+    "trades": 63,
+    "params": {
+      "max_pos": 7,
+      "lot_min": 0.01,
+      "lot_mult": 2,
+      "entry_mode": "hybrid",
+      "use_chart_smc": false,
+      "pend_dist_min": 12.0,
+      "pend_span": 44.0,
+      "tp_per_001": 0.0,
+      "pair_prune_min": 0.0,
+      "basket_tp": 2.5,
+      "arena_reset_loss": -10.0,
+      "lot_max": 0.02
+    }
+  },
+  "Optuna_Adv0_KZ": {
+    "net_profit": -24.11,
+    "max_dd_usd": 69.18,
+    "profit_factor": 0.903,
+    "trades": 797,
+    "params": {
+      "max_pos": 2,
+      "lot_min": 0.01,
+      "lot_mult": 1,
+      "entry_mode": "hybrid",
+      "use_chart_smc": false,
+      "pend_dist_min": 36.0,
+      "pend_span": 12.0,
+      "tp_per_001": 0.0,
+      "pair_prune_min": 0.08,
+      "basket_tp": 0.95,
+      "arena_reset_loss": -10.0,
+      "lot_max": 0.01
+    }
+  },
+  "Optuna_Adv100_KZ": {
+    "net_profit": -37.36,
+    "max_dd_usd": 37.36,
+    "profit_factor": 0.131,
+    "trades": 510,
+    "params": {
+      "max_pos": 2,
+      "lot_min": 0.01,
+      "lot_mult": 1,
+      "entry_mode": "instant_only",
+      "use_chart_smc": false,
+      "pend_dist_min": 12.0,
+      "pend_span": 14.0,
+      "tp_per_001": 0.0,
+      "pair_prune_min": 0.25,
+      "basket_tp": 0.0,
+      "arena_reset_loss": 0.0,
+      "lot_max": 0.01
+    }
+  }
+}

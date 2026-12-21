@@ -1,0 +1,19 @@
+{
+  "symbol": "XAUUSD",
+  "tf": "2m",
+  "type": "fast_micro",
+  "num_features": 10,
+  "num_heads": 3,
+  "seq_len": 4,
+  "oos_trades": 572,
+  "oos_winrate": 46.85,
+  "oos_pf": 0.79,
+  "oos_net_atr": -59.3,
+  "oos_auc": 0.5617,
+  "head_distribution": [
+    32.6,
+    33.2,
+    34.3
+  ],
+  "trained_at": "2026-11-20T20:27:04Z"
+}

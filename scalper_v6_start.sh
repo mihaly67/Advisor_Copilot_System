@@ -12,6 +12,7 @@ set -e
 
 # ─── KONFIG ───
 VENV="/home/Jules/jules_venv"
+export PATH="$VENV/bin:$PATH"
 BRIDGE="/data/LGBM_copilot/src/scalper_v6_online_bridge.py"
 HUD="/data/LGBM_copilot/src/dual_hud_v6.py"
 TV_CHART="/data/LGBM_copilot/src/tv_chart_standalone.py"

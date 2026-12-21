@@ -56,7 +56,9 @@ class HMMAnomalyDetector:
         self.state_names = payload['state_names']
         self.state_order = payload['state_order']
         self.window = payload.get('window', 50)
+        self.timeframe = payload.get('timeframe', '5m')
         self.instrument = payload.get('instrument', inst)
+        self.posterior_temp = float(payload.get('posterior_temp', 1.05))
         self._prev_state = None
         self._prev_posterior = None      # γ_{t-1} a Bayesian surprise-hoz
         self._state_history = []
@@ -79,6 +81,14 @@ class HMMAnomalyDetector:
         atr_idx = self.feature_cols.index('atr_pct')
         self._atr_idx = atr_idx
         self._state_volatility = np.sqrt(self.model.covars_[:, atr_idx, atr_idx])
+        # ─── INSTRUMENT-ADAPTÍV KALIBRÁCIÓ ───
+        # A fix W_LL/W_TRANS/W_OSC és ANOMALY_WARNING/CRITICAL konstansok helyett
+        # a modell transmat_-éből kalibrált értékeket használjuk. Ez különbséget
+        # tesz BTCUSD (p_change≈0.16, stabil) és XAUUSD (choppy) között.
+        self.w_ll, self.w_trans, self.w_osc = W_LL, W_TRANS, W_OSC
+        self.anomaly_warning, self.anomaly_critical = ANOMALY_WARNING, ANOMALY_CRITICAL
+        self._p_change = 0.0
+        self._calibrate_thresholds()
         # Forecast mátrixok előre kiszámítva (k=1,3,5)
         self._forecast_mat = {1: A, 3: np.linalg.matrix_power(A, 3), 5: np.linalg.matrix_power(A, 5)}
         # log(n_states) — entrópia normalizáláshoz (max entrópia)
@@ -103,6 +113,77 @@ class HMMAnomalyDetector:
         pi = pi / pi.sum()
         return pi
 
+    def _calibrate_thresholds(self):
+        """Instrument-specifikus threshold-ok a tanított modell transmat_-éből.
+
+        A fix W_LL/W_TRANS/W_OSC és ANOMALY_WARNING/CRITICAL konstansok helyett
+        a modell dinamikájából kalibrált értékekeket használunk:
+          - p_change = Σ π*_i (1 - A_ii)  →  állapotváltozás valószínűsége/bar
+          - magas p_change (choppy)  →  emelt baseline  →  emelt threshold
+          - alacsony p_change (trend) →  alacsony baseline →  érzékenyebb threshold
+
+        Ez különbséget tesz BTCUSD (p_change≈0.16, stabil) és XAUUSD
+        (p_change≈0.3+, choppy) között — fix 0.3/0.6 mindkettőre rossz.
+        """
+        A = self.model.transmat_
+        pi = self.stationary_
+        # Várható állapotváltozás valószínűség stacionárius alatt
+        p_change = float(np.clip(np.sum(pi * (1.0 - np.diag(A))), 0.01, 0.8))
+        # --- Adaptív súlyok ---
+        # Stabil (p_change alacsony): trans/osc ritka → nagyobb súly → érzékenyebb
+        # Choppy (p_change magas): trans/osc gyakori → kisebb súly → kevesebb false+
+        # LL mindig az "anomália" fő indikátora, trans/osc a kontextus
+        # LL súlya max 0.40, így önmagában (score_ll=1.0) sosem lépheti át a CRITICAL küszöböt
+        if p_change < 0.10:
+            self.w_ll, self.w_trans, self.w_osc = 0.40, 0.35, 0.25   # nagyon stabil
+        elif p_change < 0.20:
+            self.w_ll, self.w_trans, self.w_osc = 0.40, 0.35, 0.25   # alapértelmezett (BTCUSD)
+        elif p_change < 0.35:
+            self.w_ll, self.w_trans, self.w_osc = 0.35, 0.30, 0.35   # közepesen choppy
+        else:
+            self.w_ll, self.w_trans, self.w_osc = 0.30, 0.25, 0.45   # nagyon choppy (XAUUSD?)
+        # --- Baseline anomaly score stacionárius alatt ---
+        # E[score_trans] = p_change * E[1 - p_trans | change]
+        off_diag = A[~np.eye(self.n_states, dtype=bool)]
+        nonzero_off = off_diag[off_diag > 0]
+        avg_trans_given_change = float(np.mean(nonzero_off)) if len(nonzero_off) > 0 else 1.0 / self.n_states
+        e_score_trans = p_change * (1.0 - avg_trans_given_change)
+        # E[score_osc] = (10 bar-ban várható átmenetek) / 9
+        e_score_osc = min(1.0, 10.0 * p_change / 9.0)
+        # E[score_ll] ≈ 0 normál esetben (ll ≈ ll_mean > threshold)
+        e_score = self.w_trans * e_score_trans + self.w_osc * e_score_osc
+        # --- Threshold-ok: baseline + fix offset (Eredeti működés: WARN=0.30, CRIT=0.60) ---
+        # WARNING: 0.25..0.35 (figyelmeztetés, de nem blokkolja a kereskedést)
+        # CRITICAL: 0.55..0.70 (valódi anomália: LL + ritka ugrás / manipuláció együtt)
+        self.anomaly_warning = max(0.25, min(0.40, e_score + 0.20))
+        self.anomaly_critical = max(0.55, min(0.75, e_score + 0.45))
+        self._p_change = p_change
+        # --- KL/S/H küszöbök (model-derived baseline) ---
+        # KL = D_KL(γ_t ‖ π*) — skálája a stacionárius koncentrációtól függ.
+        # Ha π* koncentrált (alacsony H(π*)), kis γ_t eltérés → nagy KL.
+        # H(π*) = -Σ π*_i log(π*_i) — a stacionárius entrópiája = tipikus KL baseline.
+        # Koncentrált posterior + ritka állapot → KL ≈ -log(π*_rare) ≈ H(π*).
+        pi_safe = np.clip(pi, 1e-12, None)
+        H_pi = float(-np.sum(pi * np.log(pi_safe)))
+        log_K = float(np.log(self.n_states))
+        # KLWarning ≈ H(π*): tipikus koncentrált-posterior KL szint
+        # KLCritical ≈ H(π*) * 1.5: erős, egyértelmű rezsim eltérés
+        self.kl_warning = max(0.50, min(log_K * 2.0, H_pi))
+        self.kl_critical = max(1.00, min(log_K * 3.0, H_pi * 1.5))
+        # Surprise S = D_KL(γ_t ‖ γ_{t-1}) — rezsim váltás hirtelensége.
+        # Bounded by log(K); természetes átmenet ~0.05-0.15, ugrás >0.3.
+        self.s_warning = max(0.30, log_K * 0.3)
+        self.s_critical = max(0.60, log_K * 0.6)
+        # Entropy H (normalized [0,1]) — instrument-független küszöb (magas bizonytalanság)
+        self.h_warning = 0.70
+        print(f"[HMM] Kalibráció: p_change={p_change:.3f} | "
+              f"súlyok LL={self.w_ll:.2f} T={self.w_trans:.2f} O={self.w_osc:.2f} | "
+              f"baseline={e_score:.3f} | "
+              f"WARN={self.anomaly_warning:.3f} CRIT={self.anomaly_critical:.3f} | "
+              f"KL_w={self.kl_warning:.2f}/{self.kl_critical:.2f} "
+              f"S_w={self.s_warning:.2f}/{self.s_critical:.2f} "
+              f"H_w={self.h_warning:.2f}")
+
     @staticmethod
     def _entropy(p):
         """Shannon-entrópia: H = -Σ p_i log p_i (numerikusan stabil, ε küszöb)."""
@@ -110,11 +191,18 @@ class HMMAnomalyDetector:
         return float(-np.sum(p * np.log(p)))
 
     @staticmethod
-    def _kl_divergence(p, q):
-        """KL-divergencia: D_KL(p || q) = Σ p_i log(p_i / q_i)."""
-        p = np.clip(np.asarray(p), 1e-12, None)
-        q = np.clip(np.asarray(q), 1e-12, None)
-        return float(np.sum(p * np.log(p / q)))
+    def _kl_divergence(p, q, eps: float = 0.02):
+        """KL-divergencia Laplace/Dirichlet simítással: D_KL(p || q).
+        Megakadályozza a log(1.0 / 1e-12) ~ 27-es numerikus kiugrásokat diszkrét rezsimváltáskor."""
+        p = np.asarray(p, dtype=float)
+        q = np.asarray(q, dtype=float)
+        k = len(p)
+        p_smooth = (1.0 - eps) * p + (eps / k)
+        q_smooth = (1.0 - eps) * q + (eps / k)
+        p_smooth = p_smooth / p_smooth.sum()
+        q_smooth = q_smooth / q_smooth.sum()
+        res = float(np.sum(p_smooth * np.log(p_smooth / q_smooth)))
+        return max(0.0, res)
 
     def _state_to_name(self, state_idx):
         """Állapot index → emberi név (state_order alapján)."""
@@ -135,8 +223,27 @@ class HMMAnomalyDetector:
             dict: hmm_state, hmm_state_name, log_likelihood, anomaly_score,
                   anomaly_level, anomaly_type, state_confidence, transition_prob
         """
-        # 1. Feature kiválasztás + transzformáció
-        X_raw = recent_features_df[self.feature_cols].values
+        # 1. Feature kiválasztás és kauzális frissítés
+        # Ha a DataFrame tartalmaz OHLC oszlopokat, mindig a szigorú kauzális 14-báros rolling
+        # ATR-t és realizált volatilitást számoljuk ki, ahelyett hogy megbíznánk a külső
+        # nem-simított (pl. 1-báros high-low) 'atr_pct' oszlopokban.
+        cols_lower = {str(c).lower(): c for c in recent_features_df.columns}
+        has_ohlc = all(k in cols_lower for k in ['open', 'high', 'low', 'close'])
+
+        working_df = recent_features_df
+        # Kauzális feature számítás ha OHLC oszlopok vannak (közvetlenül a streaming bárokon)
+        if has_ohlc:
+            try:
+                from models.rabiner_causal_hmm import compute_hmm_features
+                working_df = compute_hmm_features(recent_features_df)
+            except Exception:
+                working_df = recent_features_df
+
+        missing = [c for c in self.feature_cols if c not in working_df.columns]
+        if missing:
+            return self._empty_result('missing_features')
+
+        X_raw = working_df[self.feature_cols].values
         if len(X_raw) < self.window:
             return self._empty_result('insufficient_data')
         X_window = X_raw[-self.window:]
@@ -152,55 +259,72 @@ class HMMAnomalyDetector:
         #    score_samples() a forward-backward algoritmus — γ posteriors
         ll, posteriors = self.model.score_samples(X_scaled)
         ll = float(ll)
-        gamma_t = posteriors[-1]                       # γ_t: posterior vektor (n_states,)
+        gamma_raw = posteriors[-1]                     # γ_t: raw posterior vektor (n_states,)
+        # Posterior softening: kontrollált skálázás (reszponzív, nincs mesterséges elmosás)
+        temp = getattr(self, 'posterior_temp', 1.05)
+        gamma_log = np.log(np.clip(gamma_raw, 1e-12, 1.0))
+        gamma_soft = np.exp(gamma_log / temp)
+        gamma_t = gamma_soft / gamma_soft.sum()
         state_confidence = float(gamma_t[curr_state])  # P(q_t = curr_state | X)
 
-        # 4. Átmenet valószínűség + ritka átmenet flag
-        if self._prev_state is not None:
-            trans_prob = float(self.model.transmat_[self._prev_state, curr_state])
+        # 4. Kauzális állapot-átmenet & előző bar posterior (posteriors[-2] és states[-2])
+        # Szigorúan a gyertyaablak belső kauzális adataiból számoljuk, hogy ne degenerálódjon
+        # a másodpercenként érkező tick-hívások zéró-deltájává.
+        if len(posteriors) >= 2:
+            gamma_prev_raw = posteriors[-2]
+            gamma_prev_log = np.log(np.clip(gamma_prev_raw, 1e-12, 1.0))
+            gamma_prev_soft = np.exp(gamma_prev_log / temp)
+            prev_gamma = gamma_prev_soft / gamma_prev_soft.sum()
+            prev_bar_state = int(states[-2])
+        elif self._prev_posterior is not None:
+            prev_gamma = self._prev_posterior
+            prev_bar_state = self._prev_state if self._prev_state is not None else curr_state
+        else:
+            prev_gamma = None
+            prev_bar_state = None
+
+        if prev_bar_state is not None:
+            trans_prob = float(self.model.transmat_[prev_bar_state, curr_state])
             rare_transition = trans_prob < self._rare_trans_threshold
         else:
             trans_prob = 1.0 / self.n_states
             rare_transition = False
 
         # 5. ANOMÁLIA SCORE (3 komponens — eredeti súlyok megőrizve)
-        # 5a. Log-likelihood anomália
+        # 5a. Log-likelihood anomália (folyamatos, fokozatos skálázás 3.0*sigma-ig, nincs beégés)
         ll_mean = self.ll_stats['mean']
         ll_std = self.ll_stats['std']
         ll_threshold = self.ll_stats['threshold']
-        if ll_std > 0:
-            score_ll = max(0.0, (ll_threshold - ll) / (2 * ll_std))
+        if ll_std > 0 and ll < ll_threshold:
+            score_ll = min(1.0, max(0.0, (ll_threshold - ll) / (3.0 * ll_std)))
         else:
             score_ll = 0.0
-        score_ll = min(1.0, score_ll)
 
         # 5b. Állapotátmenet anomália (ritka átmenet — rare flag-gel finomítva)
-        if self._prev_state is not None and self._prev_state != curr_state:
+        if prev_bar_state is not None and prev_bar_state != curr_state:
             score_trans = 1.0 - trans_prob
             if rare_transition:
                 score_trans = min(1.0, score_trans + 0.3)   # ritka átmenet → erősítés
         else:
             score_trans = 0.0
 
-        # 6c. Oszcilláció anomália (gyors állapotváltás)
-        self._state_history.append(curr_state)
-        if len(self._state_history) > 10:
-            self._state_history = self._state_history[-10:]
-        if len(self._state_history) >= 3:
-            n_transitions = sum(1 for i in range(1, len(self._state_history))
-                                if self._state_history[i] != self._state_history[i-1])
-            score_osc = n_transitions / (len(self._state_history) - 1)
+        # 6c. Oszcilláció anomália (utolsó 10 M1 gyertya kauzális állapotsorozata)
+        win_states = list(states[-10:])
+        if len(win_states) >= 3:
+            n_transitions = sum(1 for i in range(1, len(win_states))
+                                if win_states[i] != win_states[i-1])
+            score_osc = n_transitions / (len(win_states) - 1)
         else:
             score_osc = 0.0
 
-        # 6d. Végső score
-        anomaly_score = W_LL * score_ll + W_TRANS * score_trans + W_OSC * score_osc
+        # 6d. Végső score — instrument-adaptív súlyok (kalibrált a transmat_-ből)
+        anomaly_score = self.w_ll * score_ll + self.w_trans * score_trans + self.w_osc * score_osc
         anomaly_score = min(1.0, max(0.0, anomaly_score))
 
-        # 7. Anomália szint
-        if anomaly_score >= ANOMALY_CRITICAL:
+        # 7. Anomália szint — instrument-adaptív threshold-ok
+        if anomaly_score >= self.anomaly_critical:
             level = 'critical'
-        elif anomaly_score >= ANOMALY_WARNING:
+        elif anomaly_score >= self.anomaly_warning:
             level = 'warning'
         else:
             level = 'normal'
@@ -218,9 +342,11 @@ class HMMAnomalyDetector:
         # 9b. KL-divergencia γ_t vs. π* — "rezsim eltérés az egyensúlytól"
         kl_stationary = self._kl_divergence(gamma_t, self.stationary_)
 
-        # 9c. Bayesian surprise — KL(γ_t || γ_{t-1}) — hirtelen rezsim váltás
-        if self._prev_posterior is not None:
-            surprise = self._kl_divergence(gamma_t, self._prev_posterior)
+        # 9c. Bayesian surprise — KL(γ_t || γ_{t-1}) az előző barhoz képest (nem tickhez!)
+        if prev_gamma is not None:
+            raw_surprise = self._kl_divergence(gamma_t, prev_gamma)
+            # Felső korlát a skála stabilitásához (max log(K) * 1.5), szigorúan nem-negatív
+            surprise = max(0.0, float(min(raw_surprise, self._max_entropy * 1.5)))
         else:
             surprise = 0.0
 
@@ -247,25 +373,18 @@ class HMMAnomalyDetector:
         alt_state_prob = float(gamma_t[alt_state])
         alt_state_name = self._state_to_name(alt_state)
 
-        # 9j. FOLYAMAT IRÁNY VEKTOR — dq/dt = (γ_t - γ_{t-1}) / Δt
-        # A posterior változás a simplex-en. Ez a KULCS metrika a folyamat
-        # dinamikához: felépülés / lefolyás / megszakadás / irányváltás.
-        # ‖dq/dt‖ nagy = hirtelen változás (surprise);
-        # dq_dt[curr_state] > 0 = felépülő trend (növekvő valószínűség);
-        # dq_dt[curr_state] < 0 = lefolyó trend (csökkenő valószínűség);
-        # lefolyó + nagy ‖dq/dt‖ = MEGSZAKADÁS (csapda gyanú).
-        if self._prev_posterior is not None:
-            dq_dt = gamma_t - self._prev_posterior
+        # 9j. FOLYAMAT IRÁNY VEKTOR — dq/dt = (γ_t - γ_{t-1}) bar-to-bar
+        # A posterior változás a simplex-en az előző barhoz képest.
+        # Ez a KULCS metrika a folyamat dinamikához: felépülés / lefolyás / megszakadás.
+        if prev_gamma is not None:
+            dq_dt = gamma_t - prev_gamma
             dq_speed = float(np.linalg.norm(dq_dt))
             dq_direction = (dq_dt / (dq_speed + 1e-9)).tolist()
-            # 9j-a. Felépülés: a jelenlegi állapot valószínűsége NŐ
+            # 9j-a. Felépülés: a jelenlegi állapot valószínűsége NŐ az előző barhoz képest
             is_building = bool(dq_dt[curr_state] > 0.0)
-            # 9j-b. Lefolyás: a jelenlegi állapot valószínűsége CSÖKKEN
+            # 9j-b. Lefolyás: a jelenlegi állapot valószínűsége CSÖKKEN az előző barhoz képest
             is_dissolving = bool(dq_dt[curr_state] < 0.0)
             # 9j-c. Megszakadás: lefolyó + hirtelen (‖dq/dt‖ > surprise küszöb)
-            # A 0.15 küszöb a 6-állapot simplex-en gyakorlati tapasztalat:
-            # uniform posterior → egyértelmű állapot ugrás ~0.5-0.8 szokott lenni,
-            # természetes átmenet ~0.05-0.12, anomália ugrás >0.15.
             is_interrupted = bool(is_dissolving and dq_speed > 0.15)
         else:
             dq_speed = 0.0
@@ -274,7 +393,7 @@ class HMMAnomalyDetector:
             is_dissolving = False
             is_interrupted = False
 
-        # 10. Állapot frissítés
+        # 10. Állapot frissítés (cache)
         self._prev_state = curr_state
         self._prev_posterior = gamma_t.copy()
 
@@ -291,6 +410,19 @@ class HMMAnomalyDetector:
             'score_ll': float(score_ll),
             'score_trans': float(score_trans),
             'score_osc': float(score_osc),
+            # ─── KALIBRÁLT threshold-ok (instrument-adaptív) ───
+            'anomaly_warning': float(self.anomaly_warning),     # WARN küszöb
+            'anomaly_critical': float(self.anomaly_critical),   # CRIT küszöb
+            'w_ll': float(self.w_ll),                           # súlyok
+            'w_trans': float(self.w_trans),
+            'w_osc': float(self.w_osc),
+            'p_change': float(self._p_change),                  # állapotváltozás valószínűség/bar
+            # ─── KL/S/H küszöbök (instrument-adaptív baseline) ───
+            'kl_warning': float(self.kl_warning),               # D_KL(γ_t‖π*) WARN küszöb
+            'kl_critical': float(self.kl_critical),             # D_KL(γ_t‖π*) CRIT küszöb
+            's_warning': float(self.s_warning),                 # Surprise WARN küszöb
+            's_critical': float(self.s_critical),               # Surprise CRIT küszöb
+            'h_warning': float(self.h_warning),                 # Entropy WARN küszöb
             # ─── ÚJ mezők — gazdagabb HMM kihasználás ───
             'posterior_entropy': posterior_entropy,        # H(γ_t)
             'entropy_norm': float(entropy_norm),           # H(γ_t)/log(K) — normalizált
@@ -314,22 +446,25 @@ class HMMAnomalyDetector:
             'is_dissolving': is_dissolving,                # lefolyó trend (γ_t[curr] csökken)
             'is_interrupted': is_interrupted,              # megszakadó (csapda gyanú)
             'posterior_gamma': gamma_t.tolist(),           # γ_t teljes vektor (kördiagramhoz)
+            'posteriors_window': posteriors.tolist(),      # teljes ablak posteriors az MTF szűréshez
             'transmat': self.model.transmat_.tolist(),     # A — 6×6 átmenet mátrix (Sankey-hez)
         }
 
     def _classify_anomaly(self, score_ll, score_trans, score_osc, curr_state, total_score):
-        """Anomália típus meghatározása."""
-        if total_score < ANOMALY_WARNING:
+        """Anomália típus meghatározása — instrument-adaptív threshold-okkal."""
+        if total_score < self.anomaly_warning:
             return 'none'
+        # Komponens küszöb: a warning threshold 60%-a (skálázódik az instrumenttel)
+        comp_thr = self.anomaly_warning * 0.6
         curr_name = self._state_to_name(curr_state)
         # Manipuláció: alacsony log-likelihood + volatile állapot
-        if score_ll > 0.3 and 'volatile' in curr_name:
+        if score_ll > comp_thr and 'volatile' in curr_name:
             return 'manipulation'
         # Trendforduló: ritka átmenet
-        if score_trans > 0.3:
+        if score_trans > comp_thr:
             return 'trend_reversal'
         # Megmagyarázhatatlan: oszcilláció dominál
-        if score_osc > 0.3:
+        if score_osc > comp_thr:
             return 'unexplained'
         # Fallback: a legnagyobb komponens
         if score_ll >= max(score_trans, score_osc):
@@ -351,6 +486,19 @@ class HMMAnomalyDetector:
             'score_ll': 0.0,
             'score_trans': 0.0,
             'score_osc': 0.0,
+            # KALIBRÁLT threshold-ok (insufficient_data esetén is elérhető)
+            'anomaly_warning': float(self.anomaly_warning) if hasattr(self, 'anomaly_warning') else ANOMALY_WARNING,
+            'anomaly_critical': float(self.anomaly_critical) if hasattr(self, 'anomaly_critical') else ANOMALY_CRITICAL,
+            'w_ll': float(self.w_ll) if hasattr(self, 'w_ll') else W_LL,
+            'w_trans': float(self.w_trans) if hasattr(self, 'w_trans') else W_TRANS,
+            'w_osc': float(self.w_osc) if hasattr(self, 'w_osc') else W_OSC,
+            'p_change': float(self._p_change) if hasattr(self, '_p_change') else 0.0,
+            # KL/S/H küszöbök (insufficient_data esetén is elérhető)
+            'kl_warning': float(self.kl_warning) if hasattr(self, 'kl_warning') else 1.0,
+            'kl_critical': float(self.kl_critical) if hasattr(self, 'kl_critical') else 2.0,
+            's_warning': float(self.s_warning) if hasattr(self, 's_warning') else 0.5,
+            's_critical': float(self.s_critical) if hasattr(self, 's_critical') else 1.0,
+            'h_warning': float(self.h_warning) if hasattr(self, 'h_warning') else 0.70,
             # ÚJ mezők default értékek (insufficient_data esetén)
             'posterior_entropy': 0.0,
             'entropy_norm': 0.0,

@@ -17,9 +17,9 @@ os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --disable-software-ras
 sys.argv.append("--disable-gpu")
 sys.argv.append("--no-sandbox")
 
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QVBoxLayout, QWidget,
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QVBoxLayout, QWidget,
                                QHBoxLayout, QLabel)
-from PyQt5.QtCore import QThread, pyqtSignal, Qt, QTimer
+from PyQt6.QtCore import QThread, pyqtSignal, Qt, QTimer
 from lightweight_charts.widgets import QtChart
 
 
@@ -143,7 +143,7 @@ def main():
         app.quit()
     QTimer.singleShot(60000, auto_stop)
 
-    ret = app.exec_()
+    ret = app.exec()
     mock.stop()
     sys.exit(ret)
 

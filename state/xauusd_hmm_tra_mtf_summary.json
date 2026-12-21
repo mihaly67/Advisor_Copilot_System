@@ -1,0 +1,97 @@
+{
+  "1m": {
+    "symbol": "XAUUSD",
+    "tf": "1m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 884,
+    "oos_winrate": 50.9,
+    "oos_pf": 0.99,
+    "oos_net_atr": -2.5,
+    "oos_auc": 0.5663,
+    "head_distribution": [
+      32.5,
+      34.9,
+      32.7
+    ],
+    "trained_at": "2026-11-20T20:26:04Z"
+  },
+  "2m": {
+    "symbol": "XAUUSD",
+    "tf": "2m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 572,
+    "oos_winrate": 46.85,
+    "oos_pf": 0.79,
+    "oos_net_atr": -59.3,
+    "oos_auc": 0.5617,
+    "head_distribution": [
+      32.6,
+      33.2,
+      34.3
+    ],
+    "trained_at": "2026-11-20T20:27:04Z"
+  },
+  "3m": {
+    "symbol": "XAUUSD",
+    "tf": "3m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 415,
+    "oos_winrate": 49.16,
+    "oos_pf": 0.9,
+    "oos_net_atr": -19.5,
+    "oos_auc": 0.5661,
+    "head_distribution": [
+      31.7,
+      36.2,
+      32.1
+    ],
+    "trained_at": "2026-11-20T20:27:52Z"
+  },
+  "5m": {
+    "symbol": "XAUUSD",
+    "tf": "5m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 424,
+    "oos_winrate": 53.54,
+    "oos_pf": 1.16,
+    "oos_net_atr": 27.9,
+    "oos_auc": 0.5836,
+    "head_distribution": [
+      34.4,
+      32.2,
+      33.4
+    ],
+    "trained_at": "2026-11-20T20:28:33Z"
+  },
+  "10m": {
+    "symbol": "XAUUSD",
+    "tf": "10m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 197,
+    "oos_winrate": 56.35,
+    "oos_pf": 1.28,
+    "oos_net_atr": 22.2,
+    "oos_auc": 0.5899,
+    "head_distribution": [
+      29.2,
+      30.2,
+      40.6
+    ],
+    "trained_at": "2026-11-20T20:29:08Z"
+  }
+}

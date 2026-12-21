@@ -40,10 +40,10 @@ else:
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-gpu --ignore-gpu-blocklist --enable-native-gpu-memory-buffers"
 sys.argv.append("--no-sandbox")
 
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QVBoxLayout, QWidget,
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QVBoxLayout, QWidget,
                               QHBoxLayout, QLabel, QFrame)
-from PyQt5.QtCore import QThread, pyqtSignal, Qt, QTimer
-from PyQt5.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtCore import QThread, pyqtSignal, Qt, QTimer
+from PyQt6.QtWebEngineWidgets import QWebEngineView
 from lightweight_charts.widgets import QtChart
 
 
@@ -175,7 +175,7 @@ class DualPaneHUD(QMainWindow):
         self.hmm_rich_label = QLabel("HMM Rich: --- | alt:--- 0%<br>"
                                      "E[r1]:0.00 E[r5]:0.00 | dur:0.0 | rare:N<br>"
                                      "H:0.00 KL:0.00 S:0.00 | vol:0.0σ")
-        self.hmm_rich_label.setTextFormat(Qt.RichText)
+        self.hmm_rich_label.setTextFormat(Qt.TextFormat.RichText)
         self.hmm_rich_label.setStyleSheet(
             "color: #66ccff; font-size: 12px; font-weight: bold; padding: 6px 10px; "
             "background-color: #111122; border: 1px solid #3366aa; border-radius: 4px;")
@@ -998,5 +998,5 @@ if __name__ == '__main__':
     app = QApplication(sys.argv)
     window = DualPaneHUD()
     window.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 

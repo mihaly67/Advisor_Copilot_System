@@ -13,8 +13,8 @@ Template: /data/vizualizácio/hud_v5_cfd.py
 """
 import sys, json, numpy as np, pandas as pd
 from pathlib import Path
-from PyQt5.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget, QLabel
-from PyQt5.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget, QLabel
+from PyQt6.QtCore import Qt
 from lightweight_charts.widgets import QtChart
 
 MODEL_DIR = Path('/data/LGBM_copilot/models/scalper')
@@ -110,11 +110,11 @@ class Copilot2minChart(QMainWindow):
         il = QVBoxLayout(ic); il.setContentsMargins(5, 2, 5, 2); il.setSpacing(1)
         self.title_lbl = QLabel(f"⏱️ {instrument} Copilot v4.0 — {HORIZON} — {day_str}")
         self.title_lbl.setStyleSheet("color:#00d2ff;font-size:15px;font-weight:bold;")
-        self.title_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         il.addWidget(self.title_lbl)
         self.info_lbl = QLabel("Loading...")
         self.info_lbl.setStyleSheet("color:#AAA;font-size:12px;")
-        self.info_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.info_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         il.addWidget(self.info_lbl)
         ml.addWidget(ic)
 
@@ -220,7 +220,7 @@ def run_copilot_chart(instrument='BTCUSD', day_str='2026-10-05'):
     app = QApplication(sys.argv)
     window = Copilot2minChart(instrument, day_str)
     window.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == '__main__':

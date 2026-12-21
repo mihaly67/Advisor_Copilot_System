@@ -1,0 +1,10 @@
+{
+  "10m": {
+    "trial_number": 5,
+    "fitness": 5.873810777521126,
+    "winrate": 53.49,
+    "profit_factor": 1.15,
+    "net_pnl_atr": 3.9,
+    "trades": 55
+  }
+}

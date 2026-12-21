@@ -1,0 +1,143 @@
+{
+  "schema_version": "1.0",
+  "recorded_at_cet": "2026-12-13T22:04:39+01:00",
+  "instrument": "BTCUSD",
+  "status": "ACTIVE_AUTONOMOUS",
+  "handoff_markdown": "/data/LGBM_copilot/state/session_20261213_2142_btcusd_fa_lgbm_mcts_sigint_handoff.md",
+  "daemons": {
+    "smc_live_trader": {"pid": 1046709, "task_id": "cac28ca4-b38c-436b-b66a-a5aae1e7de5b/task-1243", "args": "--symbol BTCUSD --strategy as_bait --mode sl"},
+    "copilot_panel": {"pid": 497725, "task_id": "cac28ca4-b38c-436b-b66a-a5aae1e7de5b/task-1055", "args": "--preserve-state"},
+    "btc_nsa_sigint_orderbook": {"pid": 3728143, "task_id": "cac28ca4-b38c-436b-b66a-a5aae1e7de5b/task-1008"}
+  },
+  "architecture": {
+    "command_chain": "JCS -> CJCS -> CCMD(BTCCOM) -> STOCKCOM(Wingman/Commander)",
+    "classical_tactics": ["Austerlitz (bait wing -> center strike)", "Chancellorsville (Jackson exhaustion flank)", "Leuthen (oblique order toward wall)", "Gaugamela", "Cannae", "Dunkirk"],
+    "package_dir": "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain",
+    "files": [
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l1_recon_intel_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l2_commander_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l3_mcts_tactical_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l4_units_exec_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l5_orchestrator_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_us_command_sigint_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_nsa_sigint_orderbook_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_sigint_leadlag_eval_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_build_50_50_corpus_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_train_exam_50_50_fa_lgbm_mcts.py"
+    ],
+    "model_path": "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_commander.pkl",
+    "corpus_path": "/data/LGBM_copilot/data/btc_50_50_corpus_fa_lgbm_mcts.npz",
+    "sigint_state_path": "/data/LGBM_copilot/state/btc_nsa_sigint_orderbook_fa_lgbm_mcts.json",
+    "sigint_leadlag_log": "/data/LGBM_copilot/logs/btc_nsa_sigint_leadlag_fa_lgbm_mcts.jsonl"
+  },
+  "empirical_results": {
+    "multi_horizon_52dim": {
+      "intel_dim": 52,
+      "base_dim": 34,
+      "mh_dim": 18,
+      "horizons": ["2h", "4h", "12h", "24h", "72h", "7d"],
+      "bars_studied": 333049,
+      "unseen_exam_bars": 15749,
+      "vr_12h": 0.8152,
+      "vr_7d": 1.0781,
+      "shock_oos_auc": {"before": 0.5808, "after": 0.6556},
+      "unseen_exam_auc": {"before": 0.5796, "after": 0.6881},
+      "single_row_predict_num_threads_1_ms": 0.692
+    },
+    "corpus_50_50_and_exam": {
+      "future_corruption_max_abs_diff": 0.0,
+      "embargo_hours": {"HIST_RAW": 1680.2, "LIVE_RAW": 148.1, "TRAIN_LIVE_EXAM": 314.7},
+      "ep_val_acc": 0.573,
+      "macro_f1": 0.438,
+      "exam_live_dec11_13": {
+        "A1_fallback_usd": -4.62,
+        "A2_fa_lgbm_mcts_usd": 3.05,
+        "A2_max_dd_usd": 2.12,
+        "A2_win_windows": "5/6",
+        "B1_pilot_usd": 1.56,
+        "B2_wingman_usd": 6.61
+      }
+    },
+    "monitoring_and_bait_hardening": {
+      "cron_cycles_passed": "6/6",
+      "max_pend_observed": 8,
+      "max_pend_cap": 10,
+      "accidental_bait_fills": 0,
+      "min_loss_exit_band_usd": [-0.12, 0.05]
+    },
+    "nsa_sigint_leadlag_30m": {
+      "rows": 3661,
+      "exchanges_live": 3,
+      "fut_to_ic_lag0_r": 0.6958,
+      "fut_to_ic_lag05s_r": 0.3093,
+      "basis_usd_2s_ic": 0.252,
+      "basis_delta_5s_ge_4usd_hit_rate": 0.639,
+      "basis_delta_5s_ge_4usd_avg_10s_usd": 2.55,
+      "obi5_15s_ic": 0.122,
+      "wall_skew_15s_ic": 0.116,
+      "fut_ret_15s_60s_fade_ic": -0.253,
+      "cvd_15s_60s_fade_ic": -0.212,
+      "liq_net_30s_60s_ic": 0.209
+    }
+  },
+  "free_orderbook_sources": {
+    "live_zero_key_verified_20261213": {
+      "BTC": ["Binance Futures BTCUSDT (10 lvls)", "Bybit Linear BTCUSDT (20-50 lvls)", "Bitget Futures BTCUSDT (100 lvls)", "OKX BTC-USDT-SWAP (10-20 lvls)", "Kraken XBTUSD", "Coinbase BTC-USD"],
+      "GOLD_XAUUSD": ["Bitget Futures XAUUSDT (100 lvls)", "Binance Futures XAUUSDT (10 lvls)", "Bybit Linear XAUUSDT (25 lvls)", "OKX XAU-USDT-SWAP (10 lvls)", "Gate Futures XAU_USDT (10 lvls)", "MEXC Futures XAU_USDT (10 lvls)", "Hyperliquid xyz:GOLD (20 lvls)", "Bitget/Gate/MEXC PAXG/XAUT"],
+      "INDICES_US500_NAS100": ["Hyperliquid xyz:SP500 (20 lvls, 7103.7/7103.8)", "Hyperliquid xyz:XYZ100 (20 lvls, 26422/26423)", "Binance/Bybit/Bitget/Gate SPYUSDT & QQQUSDT"],
+      "FOREX_MAJORS": ["Hyperliquid xyz:EUR / xyz:GBP / xyz:JPY (20 lvls)", "Bybit Linear EURUSDUSDT / GBPUSDUSDT / USDJPYUSDT (25 lvls)", "Kraken Spot EURUSD / GBPUSD / USDJPY (10 lvls)", "Binance Spot EURUSDT (10 lvls)"]
+    },
+    "free_demo_broker_apis": [
+      "IC Markets cTrader Demo + spotware/OpenApiPy (ProtoOADepthEvent L2 DOM for XAUUSD, EURUSD, GBPUSD, USDJPY, US500, USTEC, US30)",
+      "Dukascopy Bank JForex Demo / dukascopy-api-websocket (SWFX L2 DOM + historical ticks)",
+      "OANDA v20 Practice API (Retail OrderBook & PositionBook clusters)",
+      "MetaTrader 5 MarketBookAdd (works only when broker enables EA DOM, otherwise ERR_BOOKS_CANNOT_ADD 4901)"
+    ],
+    "free_historical_1month_training": [
+      "Databento $125 free signup credit (~250 GB CME GLBX.MDP3 MBP-10 at $0.50/GB, zero $200/mo fee for historical batch)",
+      "data.binance.vision (HTTP 200 bookDepth daily ZIPs: BTCUSDT 561KB/d, XAUUSDT 568KB/d, SPYUSDT 517KB/d, QQQUSDT 523KB/d)",
+      "Tardis.dev (free 1st day of every month L2 orderBookL2/book_snapshot_25 without API key)",
+      "public.bybit.com (HTTP 200 historical archives)"
+    ],
+      "ticker_traps_avoid": {
+      "SPXUSDT": "SPX6900 memecoin (~$0.2376), NOT S&P 500! Use xyz:SP500 or SPYUSDT.",
+      "DIAUSDT": "DIA crypto data-oracle token (~$0.105), NOT Dow Jones ETF!",
+      "Alpaca_IEX_free": "IEX single-exchange L1/limited feed only, NOT full multi-exchange SIP L2 depth."
+    }
+  },
+  "offensive_deadlock_fix_2156": {
+    "applied_at_cet": "2026-12-13T21:56:00+01:00",
+    "files_modified": [
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l1_recon_intel_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l2_commander_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l3_tactical_mcts_fa_lgbm.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l4_units_exec_fa_lgbm_mcts.py",
+      "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l5_orchestrator_fa_lgbm_mcts.py"
+    ],
+    "root_causes_fixed": [
+      "Excluded lot>=0.029 L5 bait from L1 same_pends/ctr_pends & L3 cur_same_pends/cur_ctr_pends",
+      "Fixed idle_sec advancement (0.85x) in L5 BtcCapitalDoctrineTracker when open_pos==0 with pending bait/limits, passed fresh SIGINT to L2 decide()",
+      "Added L2 BLITZ_SPEARHEAD anti-idle and SIGINT offensive wake-up",
+      "Unblocked L4 BtcSpearheadUnit AUSTERLITZ_STRIKE & SPEARHEAD_IDLE (align=0.0 unblock under SIGINT/idle, hmm_shock guard intact) and tightened AMBUSH_CLEAN to 60s / >=1.85 ATR"
+    ],
+    "verified_live_2204_cet": {
+      "balance_before_usd": 18298.0,
+      "balance_after_usd": 18299.04,
+      "equity_after_usd": 18298.58,
+      "equity_peak_usd": 18299.75,
+      "session_pl_usd": 0.58,
+      "ind_wins": 5,
+      "ind_losses": 1,
+      "last_ind_event": "#2168530589 BUY +$0.45 (+1.31 jut)",
+      "sigint_rows": 13703,
+      "sigint_minutes": 114.2,
+      "accidental_bait_fills": 0
+    }
+  },
+  "next_session_schedule": {
+    "overnight_test": "Evaluate live overnight BTCUSD Fa-LGBM+MCTS+SIGINT run and 24h lead-lag JSONL dataset",
+    "tomorrow_afternoon_vps_separation": "Separate multi-day 24/7 MT5 + EA execution onto VPS environment",
+    "tomorrow_afternoon_phase3_btc_sigint_retrain": "Promote proven SIGINT features (basis_delta_5s, obi_5, wall_skew, cvd_15s_btc, liq_net_30s_usd) into L1 (52->58 dims) and retrain zero-leakage 50/50 BTC commander",
+    "post_btc_multi_asset_rollout": "Once BTC method matures, retune per asset class and deploy on XAUUSD, Major FX, and Major Indices using verified $0 L2 feeds"
+  }
+}

@@ -73,3 +73,43 @@ logs/*.png
 logs/*.xwd
 logs/*.sh
 v7x_all_results.json
+
+# Session 2026-12-21 hardening — nagy adatok, logok, backupok, titkok, élő állapot
+*.jsonl
+*.npz
+*.pt
+*.tar.gz
+*.zip
+*.bak*
+*.backup
+*.pre_*_backup
+backup_models/
+backup_*/
+screenshots/
+
+# Titkok
+.zhipu_key
+*.key
+.env
+
+# Központi MCP szimlink DB-k és nagy adathalmazok
+data/cortexdb_shared.db*
+data/knowledge_graph.db*
+data/yantrikdb_cognitive*
+data/binance_btc_1s_*/
+data/engine_cache_*.npz
+data/vps_*.jsonl
+
+# Futásidejű / változó állapotfájlok
+context/memory.jsonl
+context/active_memory.json
+src/state/
+state/copilot_telemetry*.json
+state/bot_tickets*.json
+state/auto_sizing*.json
+state/qwen_meta_policy*.json
+state/tra_tcn_policy*.json
+state/btc_nsa_sigint_orderbook*.json
+state/copilot_config_ack.json
+state/rl_feedback.json
+*.pid

@@ -1,0 +1,316 @@
+{
+  "generated_utc": "2026-12-17T22:35:38.851191+00:00",
+  "causality_audit": {
+    "s3_pre_embargo_rows": 179705,
+    "embargo_min": 30,
+    "future_corruption_max_abs_diff": 0.0,
+    "passed": true,
+    "holdout_days_excluded": [
+      "2026-12-05",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-14"
+    ]
+  },
+  "corpus_sizes": {
+    "s1_50_50": 3798,
+    "s2_8_binance_days_total": 11416,
+    "s2_base_stratified": 4000,
+    "s3_live_deep_l2_total": 17891,
+    "s3_base_stratified": 4000,
+    "s4_pre_deep_l2_sigint": 5231,
+    "s5_clean_live": {
+      "kept": 4500,
+      "priority_kept": 1456,
+      "dropped": {
+        "bad_len_or_json": 3301,
+        "after_embargo": 732,
+        "holdout_day": 9752,
+        "spam_or_other": 38750
+      },
+      "sources": {
+        "HUMAN_NEG_GENERAL": 932,
+        "KOSAR_TP": 524,
+        "MISSED_RAID_PENALTY": 10,
+        "IND_WIN_BUY": 832,
+        "BTC_MIN_LOSS_BASKET": 10,
+        "IND_LOSS_BUY": 461,
+        "IND_WIN_SELL": 1343,
+        "IND_LOSS_SELL": 381,
+        "ARENA_SL_RESET": 7
+      },
+      "cls_dist": [
+        878,
+        7,
+        730,
+        819,
+        616,
+        1450
+      ]
+    }
+  },
+  "candidates": {
+    "C1_PURE_CF": {
+      "val": {
+        "base_val_acc": 0.6805,
+        "base_val_f1": 0.5097,
+        "sig_val_acc": 0.7348,
+        "sig_val_f1": 0.5445
+      },
+      "base": {
+        "samples": 11798,
+        "cls_dist": [
+          2698,
+          1454,
+          2141,
+          1961,
+          1848,
+          1696
+        ],
+        "top_features": [
+          [
+            "net_pnl_atr",
+            36.1
+          ],
+          [
+            "peak_pnl_atr",
+            21.3
+          ],
+          [
+            "spread_atr",
+            8.2
+          ],
+          [
+            "pilot_pnl_atr",
+            3.6
+          ],
+          [
+            "net_dir_imbalance",
+            3.1
+          ],
+          [
+            "has_pilot",
+            2.7
+          ]
+        ]
+      },
+      "sigint": {
+        "samples": 34538,
+        "cls_dist": [
+          14364,
+          1974,
+          6123,
+          4463,
+          5834,
+          1780
+        ],
+        "top_features": [
+          [
+            "net_pnl_atr",
+            41.7
+          ],
+          [
+            "peak_pnl_atr",
+            23.7
+          ],
+          [
+            "pilot_pnl_atr",
+            4.6
+          ],
+          [
+            "mtf_drift_signed",
+            2.4
+          ],
+          [
+            "box_pos",
+            2.3
+          ],
+          [
+            "has_pilot",
+            2.2
+          ]
+        ]
+      },
+      "pkl": "/tmp/btc_cmd_v5_c1_pure_cf.pkl",
+      "anchor": "/tmp/btc_cmd_v5_c1_anchor.npz"
+    },
+    "C2_PLUS_LIVE": {
+      "val": {
+        "base_val_acc": 0.6695,
+        "base_val_f1": 0.5006,
+        "sig_val_acc": 0.7356,
+        "sig_val_f1": 0.5468
+      },
+      "base": {
+        "samples": 16298,
+        "cls_dist": [
+          3576,
+          1461,
+          2871,
+          2780,
+          2464,
+          3146
+        ],
+        "top_features": [
+          [
+            "net_pnl_atr",
+            30.0
+          ],
+          [
+            "peak_pnl_atr",
+            17.0
+          ],
+          [
+            "spread_atr",
+            6.6
+          ],
+          [
+            "pilot_pnl_atr",
+            4.6
+          ],
+          [
+            "tcn_stale",
+            3.0
+          ],
+          [
+            "tcn_noise",
+            2.4
+          ]
+        ]
+      },
+      "sigint": {
+        "samples": 39038,
+        "cls_dist": [
+          15242,
+          1981,
+          6853,
+          5282,
+          6450,
+          3230
+        ],
+        "top_features": [
+          [
+            "net_pnl_atr",
+            31.5
+          ],
+          [
+            "peak_pnl_atr",
+            17.4
+          ],
+          [
+            "pilot_pnl_atr",
+            5.5
+          ],
+          [
+            "hmm_entropy",
+            2.9
+          ],
+          [
+            "mtf_drift_signed",
+            2.2
+          ],
+          [
+            "bot_n_norm",
+            2.1
+          ]
+        ]
+      },
+      "pkl": "/tmp/btc_cmd_v5_c2_plus_live.pkl",
+      "anchor": "/tmp/btc_cmd_v5_c2_anchor.npz"
+    }
+  },
+  "gate2_live_b1_oos": {
+    "window_cet": "2026-12-17 02:03 -> 2026-12-17 23:33 CET",
+    "n_1s_oos": 13412,
+    "results": [
+      {
+        "label": "OLD_DEC14",
+        "model_path": "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_commander.pkl",
+        "pnl": -45.094,
+        "max_dd": 51.253,
+        "risk_adj_pnl": -0.88,
+        "trades": 60,
+        "closed_n": 60,
+        "win_rate": 50.0,
+        "avg_win": 0.649,
+        "avg_loss": -2.148,
+        "rr_ratio": 0.3,
+        "worst_trade": -32.116,
+        "hard_cuts": 16,
+        "blitz_ticks": 554,
+        "mean_l2_ms": 1.013,
+        "elapsed_sec": 36.65
+      },
+      {
+        "label": "CAND_C1_PURE_CF",
+        "model_path": "/tmp/btc_cmd_v5_c1_pure_cf.pkl",
+        "pnl": -34.041,
+        "max_dd": 41.116,
+        "risk_adj_pnl": -0.828,
+        "trades": 57,
+        "closed_n": 57,
+        "win_rate": 56.1,
+        "avg_win": 0.584,
+        "avg_loss": -2.1,
+        "rr_ratio": 0.28,
+        "worst_trade": -32.116,
+        "hard_cuts": 14,
+        "blitz_ticks": 554,
+        "mean_l2_ms": 1.011,
+        "elapsed_sec": 36.19
+      },
+      {
+        "label": "CAND_C2_PLUS_LIVE",
+        "model_path": "/tmp/btc_cmd_v5_c2_plus_live.pkl",
+        "pnl": -44.235,
+        "max_dd": 44.306,
+        "risk_adj_pnl": -0.998,
+        "trades": 61,
+        "closed_n": 61,
+        "win_rate": 49.2,
+        "avg_win": 0.645,
+        "avg_loss": -2.116,
+        "rr_ratio": 0.3,
+        "worst_trade": -32.116,
+        "hard_cuts": 20,
+        "blitz_ticks": 554,
+        "mean_l2_ms": 1.056,
+        "elapsed_sec": 36.58
+      }
+    ]
+  },
+  "elapsed_sec": 129.67,
+  "gate1_holdout_6day_oos": {
+    "OLD_DEC14": {
+      "total_pnl": -68.782,
+      "positive_windows": "2/6",
+      "worst_window_dd": 40.69,
+      "mean_win_rate": 46.0,
+      "mean_rr_ratio": 0.89,
+      "hard_cuts_n": 192,
+      "hard_cuts_pnl": -258.89
+    },
+    "CAND_C1_PURE_CF": {
+      "total_pnl": -60.186,
+      "positive_windows": "0/6",
+      "worst_window_dd": 35.496,
+      "mean_win_rate": 47.3,
+      "mean_rr_ratio": 0.84,
+      "hard_cuts_n": 159,
+      "hard_cuts_pnl": -240.82
+    },
+    "CAND_C2_PLUS_LIVE": {
+      "total_pnl": -60.36,
+      "positive_windows": "0/6",
+      "worst_window_dd": 35.121,
+      "mean_win_rate": 47.7,
+      "mean_rr_ratio": 0.85,
+      "hard_cuts_n": 162,
+      "hard_cuts_pnl": -246.58
+    }
+  },
+  "promoted": "CAND_C1_PURE_CF",
+  "promotion_reason": "C1 beat OLD_DEC14 on BOTH Gate 1 (TotalPnL -60.19 vs -68.78, WorstDD 35.50 vs 40.69, WR 47.3% vs 46.0%) and Gate 2 Live Deep-L2 B1 (PnL -34.04 vs -45.09, DD 41.12 vs 51.25, WR 56.1% vs 50.0%)."
+}

@@ -1,0 +1,92 @@
+{
+  "name": "LGBM_copilot",
+  "version": "3.0.0_production",
+  "updated_at": "2026-11-23T18:05:00Z",
+  "architecture": {
+    "paradigm": "HMM-Guided Multi-Timeframe TRA-TCN with Sinkhorn Optimal Transport Router",
+    "timeframes": ["1m", "2m", "3m", "5m", "10m"],
+    "features": {
+      "micro_features": "10 Zero-Lag Micro-Features (FAST_MICRO_FEATURES): return, vola_ratio, micro_spread, obv_slope, wick_asym, hl_spread, fast_rsi, mom_accel, tick_intensity, pinbar",
+      "hmm_features": "15-dimensional Causal Rabiner Vector: 6-d posterior alpha_t, 6-d 1-step prediction, 1-d Bayesian surprise S_t, 1-d KL stationary divergence, 1-d Simplex flow velocity dq/dt"
+    },
+    "router": {
+      "type": "Sinkhorn TRALoss MoE",
+      "heads": 3,
+      "tau_range": [0.25, 0.35],
+      "epsilon": 0.05,
+      "iterations": 3
+    },
+    "hmm_spec": {
+      "states": 6,
+      "state_names": ["bear", "mild_bear", "flat_down", "flat_up", "mild_bull", "bull"],
+      "inertia_damping": "max_diag <= 0.80 (typically 0.76 - 0.80)",
+      "expected_duration_bars": "4.17 - 5.0 bars (~21 - 25 min)",
+      "cadence": "5m bars (bars_5m_full_{symbol}.csv)"
+    }
+  },
+  "instruments": {
+    "BTCUSD": {
+      "execution_mode": "DIRECT_MARKET",
+      "broker_policy": "IC Markets ECN MARKET execution: initial market order SL/TP rejected (10014 INVALID_STOPS), spread $6.00 (600 pts). Direct Market Buy/Sell required.",
+      "hmm_model": "/data/LGBM_copilot/models/hmm/BTCUSD_hmm_v1.pkl",
+      "tra_models_pattern": "/data/LGBM_copilot/models/tra_tcn_rag_{tf}_BTCUSD.pt",
+      "scalers_pattern": "/data/LGBM_copilot/models/tra_tcn_scaler_rag_{tf}_BTCUSD.pkl",
+      "backup_dir": "/data/LGBM_copilot/backup_models/BTCUSD_optuna_verified/",
+      "optuna_metrics_oos": {
+        "1m": {"winrate": 53.67, "pf": 1.10, "trades": 3855, "net_atr": 184.9},
+        "2m": {"winrate": 53.24, "pf": 1.04, "trades": 1636, "net_atr": 32.5},
+        "3m": {"winrate": 51.75, "pf": 1.17, "trades": 143, "net_atr": 10.6},
+        "5m": {"winrate": 54.60, "pf": 1.18, "trades": 967, "net_atr": 76.2},
+        "10m": {"winrate": 50.90, "pf": 1.13, "trades": 554, "net_atr": 31.7}
+      }
+    },
+    "EURUSD": {
+      "execution_mode": "DIRECT_MARKET",
+      "broker_policy": "IC Markets ECN MARKET execution: bracket pending prohibited at market entry. Direct Market Buy/Sell required.",
+      "hmm_model": "/data/LGBM_copilot/models/hmm/EURUSD_hmm_v1.pkl",
+      "tra_models_pattern": "/data/LGBM_copilot/models/tra_tcn_rag_{tf}_EURUSD.pt",
+      "scalers_pattern": "/data/LGBM_copilot/models/tra_tcn_scaler_rag_{tf}_EURUSD.pkl",
+      "backup_dir": "/data/LGBM_copilot/backup_models/EURUSD_optuna_verified/"
+    },
+    "US500": {
+      "execution_mode": "BRACKET",
+      "broker_policy": "Index CFD: Two-way OCO bracket entry permitted.",
+      "hmm_model": "/data/LGBM_copilot/models/hmm/US500_hmm_v1.pkl",
+      "tra_models_pattern": "/data/LGBM_copilot/models/tra_tcn_rag_{tf}_US500.pt",
+      "scalers_pattern": "/data/LGBM_copilot/models/tra_tcn_scaler_rag_{tf}_US500.pkl",
+      "backup_dir": "/data/LGBM_copilot/backup_models/US500_optuna_verified/"
+    },
+    "XAUUSD": {
+      "execution_mode": "BRACKET",
+      "broker_policy": "Gold CFD: Two-way OCO bracket entry permitted.",
+      "hmm_model": "/data/LGBM_copilot/models/hmm/XAUUSD_hmm_v1.pkl",
+      "tra_models_pattern": "/data/LGBM_copilot/models/tra_tcn_rag_{tf}.pt",
+      "scalers_pattern": "/data/LGBM_copilot/models/tra_tcn_scaler_rag_{tf}.pkl",
+      "backup_dir": "/data/LGBM_copilot/backup_models/XAUUSD_optuna_verified/"
+    }
+  },
+  "user_interfaces": {
+    "trading_panel": {
+      "entry_script": "/data/LGBM_copilot/src/trading_panel/main.py",
+      "control_panel": "/data/LGBM_copilot/src/trading_panel/control_panel.py",
+      "live_data": "/data/LGBM_copilot/src/trading_panel/live_data.py",
+      "positions_window": "/data/LGBM_copilot/src/trading_panel/positions_window.py",
+      "protocol": "ZMQ SUB 5557 (Ticks & States), ZMQ PUSH 5558 (Trade Commands)"
+    },
+    "tv_chart": {
+      "entry_script": "/data/LGBM_copilot/src/tv_chart_standalone.py",
+      "anti_snapback": "Ticket-based pending order tracking (_sync_pending_lines_by_ticket)",
+      "protocol": "ZMQ SUB 5557"
+    },
+    "mt5_ea": {
+      "source_file": "/home/Jules/.wine/drive_c/Program Files/MetaTrader 5 IC Markets EU/MQL5/Indicators/Jules/Merkava_Behavioral_Profiler_v3.0_Online.mq5",
+      "fixes": "Clamp auto-merge elimination, 10025 no-changes skip"
+    }
+  },
+  "reference_library_catalogs": {
+    "ml_library": "/data/ml/ (149 GitHub Quant & Deep Learning repos: TCN, HMM, Optuna, Labeling, MCTS)",
+    "viz_library": "/data/vizualizácio/ (44 GitHub Visualization & Trading UI repos: Lightweight Charts, PyQt5, Dashboards)",
+    "brain_library": "/data/Brain/ (131 System architecture and Multi-agent frameworks)",
+    "mql5_library": "/data/MQL5/ and /data/MQL5_Theory_RAG/ (Expert Advisors, socket bridges, execution algorithms)"
+  }
+}

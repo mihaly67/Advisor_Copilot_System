@@ -1,0 +1,42 @@
+{
+  "1m": {
+    "trial_number": 21,
+    "fitness": 5303.952465834819,
+    "winrate": 47.75,
+    "profit_factor": 2.44,
+    "net_pnl_atr": 2176.5,
+    "trades": 7096
+  },
+  "2m": {
+    "trial_number": 24,
+    "fitness": 1864.8000000000002,
+    "winrate": 58.1,
+    "profit_factor": 3.7,
+    "net_pnl_atr": 621.6,
+    "trades": 1440
+  },
+  "3m": {
+    "trial_number": 20,
+    "fitness": 2626.5,
+    "winrate": 58.18,
+    "profit_factor": 3.09,
+    "net_pnl_atr": 875.5,
+    "trades": 1989
+  },
+  "5m": {
+    "trial_number": 22,
+    "fitness": 1317.6000000000001,
+    "winrate": 51.93,
+    "profit_factor": 3.39,
+    "net_pnl_atr": 439.2,
+    "trades": 1386
+  },
+  "10m": {
+    "trial_number": 22,
+    "fitness": 861.5999999999999,
+    "winrate": 54.82,
+    "profit_factor": 3.64,
+    "net_pnl_atr": 287.2,
+    "trades": 791
+  }
+}

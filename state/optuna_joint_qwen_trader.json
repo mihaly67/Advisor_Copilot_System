@@ -1,0 +1,27 @@
+{
+  "best_params": {
+    "hold_min_t": 2.5,
+    "hold_min_er": 0.35000000000000003,
+    "tp_mult": 2.5,
+    "trail_gb": 0.32999999999999996,
+    "protect_frac": 0.8,
+    "hold_lot": 0.03,
+    "basket_tp": 4.0,
+    "wrong_cut_usd": 6.5,
+    "min_score": 0.4,
+    "min_vel": 0.18,
+    "instant_cooldown": 75.0
+  },
+  "pls": [
+    40.25,
+    109.86,
+    53.27
+  ],
+  "sum_pl": 203.38,
+  "dds": [
+    64.88,
+    55.41,
+    57.44
+  ],
+  "score": 203.38
+}

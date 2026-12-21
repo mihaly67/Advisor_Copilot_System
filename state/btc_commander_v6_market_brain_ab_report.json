@@ -1,0 +1,4106 @@
+{
+  "promoted_utc": "2026-12-18T17:19:40.390034+00:00",
+  "promoted_model": "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_commander.pkl",
+  "backup_dir": "/data/LGBM_copilot/backup_models/v5_c1_20261218/",
+  "train_xray": {
+    "candidate_pkl": "/tmp/btc_cmd_v6_market_brain.pkl",
+    "market_val_acc": 0.6909,
+    "market_val_macro_f1": 0.3855,
+    "manage_val_acc": 0.5359,
+    "manage_val_macro_f1": 0.4111,
+    "market_cls_dist": [
+      25064,
+      2661,
+      0,
+      5102,
+      0,
+      0
+    ],
+    "manage_cls_dist": [
+      2367,
+      3749,
+      6717,
+      6830,
+      7851,
+      5313
+    ],
+    "market_blocks_gain_pct": {
+      "Terrain/SMC [0..7]": 17.5,
+      "TCN/MTF/Ind [8..17]": 21.67,
+      "HMM/Kin/Spread [18..24]": 17.79,
+      "Positions/PnL [25..33]": 0.0,
+      "Multi-Horizon [34..51]": 32.79,
+      "Futures/CVD Clean [52..57,60,61]": 10.25,
+      "Noisy OB [58,59]": 0.0
+    },
+    "manage_blocks_gain_pct": {
+      "Terrain/SMC [0..7]": 1.84,
+      "TCN/MTF/Ind [8..17]": 2.61,
+      "HMM/Kin/Spread [18..24]": 15.94,
+      "Positions/PnL [25..33]": 73.11,
+      "Multi-Horizon [34..51]": 4.87,
+      "Futures/CVD Clean [52..57,60,61]": 1.63,
+      "Noisy OB [58,59]": 0.0
+    },
+    "market_top_features": [
+      [
+        "tcn_edge",
+        7.4
+      ],
+      [
+        "spread_atr",
+        6.7
+      ],
+      [
+        "smc_bias_signed",
+        4.1
+      ],
+      [
+        "hmm_kl",
+        3.6
+      ],
+      [
+        "tcn_noise",
+        3.5
+      ],
+      [
+        "sig_fut_ret_300s_atr",
+        3.4
+      ],
+      [
+        "chart_state_signed",
+        3.3
+      ],
+      [
+        "mtf_drift_signed",
+        3.1
+      ]
+    ],
+    "train_zero_audit_pct": {
+      "smc_bias_signed": 0.79,
+      "polars_signed": 86.03,
+      "chart_state_signed": 1.85,
+      "tcn_edge": 0.77,
+      "mtf_drift_signed": 13.73,
+      "ind_delta_norm": 1.07,
+      "hmm_kl": 0.44,
+      "same_pends_norm": 49.08,
+      "ctr_pends_norm": 51.95,
+      "sig_fut_ret_60s_atr": 14.13,
+      "sig_cvd_15s_norm": 14.32,
+      "sig_global_trend_score": 13.98
+    },
+    "elapsed_sec": 89.3
+  },
+  "dev_ab": {
+    "old_v5_c1": {
+      "generated_utc": "2026-12-18T17:15:22.658366+00:00",
+      "total_pnl": -3.653,
+      "positive_windows": "2/6",
+      "worst_window_dd": 19.196,
+      "mean_win_rate": 60.4,
+      "mean_rr_ratio": 0.73,
+      "exit_totals": {
+        "BASKET_TRAIL": {
+          "n": 245,
+          "sum_pnl": 154.62,
+          "avg_pnl": 0.631
+        },
+        "CMD_BAIT_RECENTER": {
+          "n": 4,
+          "sum_pnl": 0.77,
+          "avg_pnl": 0.192
+        },
+        "CMD_FLANK_PRUNE": {
+          "n": 9,
+          "sum_pnl": -13.11,
+          "avg_pnl": -1.456
+        },
+        "CMD_HARD_COUNTER_CUT": {
+          "n": 146,
+          "sum_pnl": -247.68,
+          "avg_pnl": -1.696
+        },
+        "CMD_HARVEST_WING": {
+          "n": 1,
+          "sum_pnl": 0.95,
+          "avg_pnl": 0.952
+        },
+        "CMD_MIN_LOSS_EXIT": {
+          "n": 11,
+          "sum_pnl": -0.07,
+          "avg_pnl": -0.006
+        },
+        "CMD_PAIR_RESCUE": {
+          "n": 21,
+          "sum_pnl": 3.46,
+          "avg_pnl": 0.165
+        },
+        "EOD_CLOSE": {
+          "n": 4,
+          "sum_pnl": -0.52,
+          "avg_pnl": -0.131
+        },
+        "SL_HIT_WIN": {
+          "n": 11,
+          "sum_pnl": 5.86,
+          "avg_pnl": 0.533
+        },
+        "T0_WAVE_TP": {
+          "n": 99,
+          "sum_pnl": 92.24,
+          "avg_pnl": 0.932
+        }
+      },
+      "windows": [
+        {
+          "label": "1_MEGA_VOL",
+          "source": "binance",
+          "day": "2026-12-04",
+          "span": "12-04 18:00 -> 12-04 23:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            41772.9,
+            50233.1
+          ],
+          "btc_move_usd": -4693.0,
+          "n_1s_oos": 21600,
+          "pnl": -4.67,
+          "max_dd": 14.873,
+          "risk_adj_pnl": -0.314,
+          "trades": 107,
+          "closed_n": 107,
+          "win_rate": 55.1,
+          "avg_win": 1.171,
+          "avg_loss": -1.523,
+          "rr_ratio": 0.77,
+          "worst_trade": -4.386,
+          "hard_cuts": 30,
+          "pb_switches": 1108,
+          "avg_hold_win_s": 113.0,
+          "avg_hold_loss_s": 103.9,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 6238,
+            "AZINCOURT_HOLD": 2907,
+            "DUNKIRK_EVACUATE": 551,
+            "PURSUIT_EXPLOIT": 376,
+            "CRECY_AMBUSH": 369,
+            "CANNAE_FLANK": 359
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 13,
+              "sum_pnl": -4.645,
+              "avg_pnl": -0.357,
+              "win_pct": 15.4
+            },
+            "BLITZ_RAID_L1": {
+              "n": 68,
+              "sum_pnl": -3.707,
+              "avg_pnl": -0.055,
+              "win_pct": 61.8
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 5,
+              "sum_pnl": -0.181,
+              "avg_pnl": -0.036,
+              "win_pct": 20.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 1,
+              "sum_pnl": -0.112,
+              "avg_pnl": -0.112,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 3,
+              "sum_pnl": -0.063,
+              "avg_pnl": -0.021,
+              "win_pct": 66.7
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 2,
+              "sum_pnl": 1.874,
+              "avg_pnl": 0.937,
+              "win_pct": 100.0
+            },
+            "SPEARHEAD": {
+              "n": 15,
+              "sum_pnl": 2.777,
+              "avg_pnl": 0.185,
+              "win_pct": 66.7
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 30,
+              "sum_pnl": -62.113,
+              "avg_pnl": -2.07,
+              "win_pct": 0.0,
+              "avg_hold_s": 123.3
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 2,
+              "sum_pnl": -4.142,
+              "avg_pnl": -2.071,
+              "win_pct": 0.0,
+              "avg_hold_s": 454.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 4,
+              "sum_pnl": 0.721,
+              "avg_pnl": 0.18,
+              "win_pct": 50.0,
+              "avg_hold_s": 317.0
+            },
+            "BASKET_TRAIL": {
+              "n": 41,
+              "sum_pnl": 30.691,
+              "avg_pnl": 0.749,
+              "win_pct": 65.9,
+              "avg_hold_s": 73.4
+            },
+            "T0_WAVE_TP": {
+              "n": 30,
+              "sum_pnl": 30.787,
+              "avg_pnl": 1.026,
+              "win_pct": 100.0,
+              "avg_hold_s": 92.3
+            }
+          },
+          "elapsed_sec": 38.5
+        },
+        {
+          "label": "2_TREND_UP",
+          "source": "binance",
+          "day": "2026-12-06",
+          "span": "12-06 09:00 -> 12-06 14:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            43644.2,
+            47264.6
+          ],
+          "btc_move_usd": 2027.9,
+          "n_1s_oos": 21600,
+          "pnl": -1.472,
+          "max_dd": 19.196,
+          "risk_adj_pnl": -0.077,
+          "trades": 111,
+          "closed_n": 111,
+          "win_rate": 52.3,
+          "avg_win": 0.917,
+          "avg_loss": -1.062,
+          "rr_ratio": 0.86,
+          "worst_trade": -3.007,
+          "hard_cuts": 25,
+          "pb_switches": 868,
+          "avg_hold_win_s": 181.2,
+          "avg_hold_loss_s": 143.0,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 5108,
+            "AZINCOURT_HOLD": 2460,
+            "PURSUIT_EXPLOIT": 1262,
+            "CANNAE_FLANK": 1026,
+            "DUNKIRK_EVACUATE": 879,
+            "CRECY_AMBUSH": 65
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 29,
+              "sum_pnl": -3.237,
+              "avg_pnl": -0.112,
+              "win_pct": 41.4
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 4,
+              "sum_pnl": -3.212,
+              "avg_pnl": -0.803,
+              "win_pct": 25.0
+            },
+            "L5_BAIT": {
+              "n": 3,
+              "sum_pnl": -2.887,
+              "avg_pnl": -0.962,
+              "win_pct": 33.3
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": -2.824,
+              "avg_pnl": -2.824,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 11,
+              "sum_pnl": -2.424,
+              "avg_pnl": -0.22,
+              "win_pct": 45.5
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 5,
+              "sum_pnl": -1.728,
+              "avg_pnl": -0.346,
+              "win_pct": 60.0
+            },
+            "FLANK_TRAP": {
+              "n": 1,
+              "sum_pnl": -0.872,
+              "avg_pnl": -0.872,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": -0.666,
+              "avg_pnl": -0.333,
+              "win_pct": 50.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.412,
+              "avg_pnl": -0.412,
+              "win_pct": 0.0
+            },
+            "FLANK_HEDGE": {
+              "n": 1,
+              "sum_pnl": 1.004,
+              "avg_pnl": 1.004,
+              "win_pct": 100.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 4,
+              "sum_pnl": 2.69,
+              "avg_pnl": 0.672,
+              "win_pct": 75.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 37,
+              "sum_pnl": 5.156,
+              "avg_pnl": 0.139,
+              "win_pct": 59.5
+            },
+            "SPEARHEAD": {
+              "n": 12,
+              "sum_pnl": 6.326,
+              "avg_pnl": 0.527,
+              "win_pct": 75.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 25,
+              "sum_pnl": -39.674,
+              "avg_pnl": -1.587,
+              "win_pct": 0.0,
+              "avg_hold_s": 181.9
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 1,
+              "sum_pnl": -2.115,
+              "avg_pnl": -2.115,
+              "win_pct": 0.0,
+              "avg_hold_s": 546.0
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": -0.545,
+              "avg_pnl": -0.545,
+              "win_pct": 0.0,
+              "avg_hold_s": 311.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 3,
+              "sum_pnl": -0.087,
+              "avg_pnl": -0.029,
+              "win_pct": 33.3,
+              "avg_hold_s": 620.7
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 3,
+              "sum_pnl": 0.827,
+              "avg_pnl": 0.276,
+              "win_pct": 66.7,
+              "avg_hold_s": 193.3
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 7,
+              "sum_pnl": 1.339,
+              "avg_pnl": 0.191,
+              "win_pct": 57.1,
+              "avg_hold_s": 444.6
+            },
+            "SL_HIT_WIN": {
+              "n": 4,
+              "sum_pnl": 2.034,
+              "avg_pnl": 0.509,
+              "win_pct": 100.0,
+              "avg_hold_s": 259.0
+            },
+            "T0_WAVE_TP": {
+              "n": 10,
+              "sum_pnl": 9.51,
+              "avg_pnl": 0.951,
+              "win_pct": 100.0,
+              "avg_hold_s": 156.6
+            },
+            "BASKET_TRAIL": {
+              "n": 57,
+              "sum_pnl": 25.625,
+              "avg_pnl": 0.45,
+              "win_pct": 64.9,
+              "avg_hold_s": 79.5
+            }
+          },
+          "elapsed_sec": 38.99
+        },
+        {
+          "label": "3_TREND_DOWN",
+          "source": "binance",
+          "day": "2026-12-03",
+          "span": "12-03 09:00 -> 12-03 14:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            50829.9,
+            55969.1
+          ],
+          "btc_move_usd": -3107.3,
+          "n_1s_oos": 21600,
+          "pnl": 13.385,
+          "max_dd": 17.679,
+          "risk_adj_pnl": 0.757,
+          "trades": 147,
+          "closed_n": 147,
+          "win_rate": 59.2,
+          "avg_win": 1.215,
+          "avg_loss": -1.525,
+          "rr_ratio": 0.8,
+          "worst_trade": -3.533,
+          "hard_cuts": 38,
+          "pb_switches": 1040,
+          "avg_hold_win_s": 105.9,
+          "avg_hold_loss_s": 86.9,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 6840,
+            "AZINCOURT_HOLD": 2293,
+            "PURSUIT_EXPLOIT": 576,
+            "DUNKIRK_EVACUATE": 499,
+            "CANNAE_FLANK": 308,
+            "CRECY_AMBUSH": 284
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 27,
+              "sum_pnl": -5.102,
+              "avg_pnl": -0.189,
+              "win_pct": 33.3
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 9,
+              "sum_pnl": -0.724,
+              "avg_pnl": -0.08,
+              "win_pct": 33.3
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.71,
+              "avg_pnl": -0.71,
+              "win_pct": 0.0
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 4,
+              "sum_pnl": 0.076,
+              "avg_pnl": 0.019,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 4,
+              "sum_pnl": 0.839,
+              "avg_pnl": 0.21,
+              "win_pct": 75.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 76,
+              "sum_pnl": 7.916,
+              "avg_pnl": 0.104,
+              "win_pct": 67.1
+            },
+            "SPEARHEAD": {
+              "n": 26,
+              "sum_pnl": 11.935,
+              "avg_pnl": 0.459,
+              "win_pct": 73.1
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 38,
+              "sum_pnl": -86.138,
+              "avg_pnl": -2.267,
+              "win_pct": 0.0,
+              "avg_hold_s": 134.5
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 1,
+              "sum_pnl": 0.109,
+              "avg_pnl": 0.109,
+              "win_pct": 100.0,
+              "avg_hold_s": 220.0
+            },
+            "T0_WAVE_TP": {
+              "n": 33,
+              "sum_pnl": 36.696,
+              "avg_pnl": 1.112,
+              "win_pct": 100.0,
+              "avg_hold_s": 104.8
+            },
+            "BASKET_TRAIL": {
+              "n": 75,
+              "sum_pnl": 63.562,
+              "avg_pnl": 0.847,
+              "win_pct": 70.7,
+              "avg_hold_s": 75.1
+            }
+          },
+          "elapsed_sec": 38.63
+        },
+        {
+          "label": "4_CHOP_RANGE",
+          "source": "binance",
+          "day": "2026-12-02",
+          "span": "12-02 12:00 -> 12-02 17:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            59202.7,
+            60166.4
+          ],
+          "btc_move_usd": -462.5,
+          "n_1s_oos": 21600,
+          "pnl": -12.733,
+          "max_dd": 18.185,
+          "risk_adj_pnl": -0.7,
+          "trades": 101,
+          "closed_n": 101,
+          "win_rate": 48.5,
+          "avg_win": 0.651,
+          "avg_loss": -0.845,
+          "rr_ratio": 0.77,
+          "worst_trade": -2.188,
+          "hard_cuts": 30,
+          "pb_switches": 964,
+          "avg_hold_win_s": 218.8,
+          "avg_hold_loss_s": 274.8,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 3721,
+            "PURSUIT_EXPLOIT": 2487,
+            "DUNKIRK_EVACUATE": 1890,
+            "AZINCOURT_HOLD": 1523,
+            "CANNAE_FLANK": 951,
+            "CRECY_AMBUSH": 228
+          },
+          "entry_breakdown": {
+            "BLITZ_RAID_L1": {
+              "n": 21,
+              "sum_pnl": -6.37,
+              "avg_pnl": -0.303,
+              "win_pct": 42.9
+            },
+            "AMBUSH_TRAP": {
+              "n": 20,
+              "sum_pnl": -4.782,
+              "avg_pnl": -0.239,
+              "win_pct": 50.0
+            },
+            "L5_BAIT": {
+              "n": 4,
+              "sum_pnl": -1.465,
+              "avg_pnl": -0.366,
+              "win_pct": 25.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 2,
+              "sum_pnl": -0.639,
+              "avg_pnl": -0.32,
+              "win_pct": 0.0
+            },
+            "FLANK_HEDGE": {
+              "n": 3,
+              "sum_pnl": -0.627,
+              "avg_pnl": -0.209,
+              "win_pct": 66.7
+            },
+            "PRESSURE_TRAP": {
+              "n": 18,
+              "sum_pnl": -0.595,
+              "avg_pnl": -0.033,
+              "win_pct": 50.0
+            },
+            "FLANK_HEDGE_TRAIL": {
+              "n": 1,
+              "sum_pnl": -0.503,
+              "avg_pnl": -0.503,
+              "win_pct": 0.0
+            },
+            "FLANK_TRAP": {
+              "n": 5,
+              "sum_pnl": -0.425,
+              "avg_pnl": -0.085,
+              "win_pct": 40.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 1,
+              "sum_pnl": -0.194,
+              "avg_pnl": -0.194,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.05,
+              "avg_pnl": -0.05,
+              "win_pct": 0.0
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": 1.003,
+              "avg_pnl": 1.003,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 12,
+              "sum_pnl": 1.17,
+              "avg_pnl": 0.097,
+              "win_pct": 66.7
+            },
+            "SPEARHEAD": {
+              "n": 12,
+              "sum_pnl": 1.45,
+              "avg_pnl": 0.121,
+              "win_pct": 58.3
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 30,
+              "sum_pnl": -34.685,
+              "avg_pnl": -1.156,
+              "win_pct": 0.0,
+              "avg_hold_s": 349.9
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 4,
+              "sum_pnl": -4.708,
+              "avg_pnl": -1.177,
+              "win_pct": 0.0,
+              "avg_hold_s": 415.0
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": 0.021,
+              "avg_pnl": 0.021,
+              "win_pct": 100.0,
+              "avg_hold_s": 213.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 2,
+              "sum_pnl": 0.05,
+              "avg_pnl": 0.025,
+              "win_pct": 50.0,
+              "avg_hold_s": 400.0
+            },
+            "CMD_HARVEST_WING": {
+              "n": 1,
+              "sum_pnl": 0.952,
+              "avg_pnl": 0.952,
+              "win_pct": 100.0,
+              "avg_hold_s": 252.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 8,
+              "sum_pnl": 1.186,
+              "avg_pnl": 0.148,
+              "win_pct": 50.0,
+              "avg_hold_s": 404.2
+            },
+            "SL_HIT_WIN": {
+              "n": 6,
+              "sum_pnl": 3.681,
+              "avg_pnl": 0.614,
+              "win_pct": 100.0,
+              "avg_hold_s": 173.3
+            },
+            "BASKET_TRAIL": {
+              "n": 29,
+              "sum_pnl": 9.526,
+              "avg_pnl": 0.328,
+              "win_pct": 62.1,
+              "avg_hold_s": 119.6
+            },
+            "T0_WAVE_TP": {
+              "n": 20,
+              "sum_pnl": 11.951,
+              "avg_pnl": 0.598,
+              "win_pct": 90.0,
+              "avg_hold_s": 192.5
+            }
+          },
+          "elapsed_sec": 37.66
+        },
+        {
+          "label": "5_QUIET_WKND",
+          "source": "binance",
+          "day": "2026-12-13",
+          "span": "12-13 05:00 -> 12-13 10:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            47573.0,
+            48696.3
+          ],
+          "btc_move_usd": -412.6,
+          "n_1s_oos": 21600,
+          "pnl": 1.837,
+          "max_dd": 19.042,
+          "risk_adj_pnl": 0.096,
+          "trades": 83,
+          "closed_n": 83,
+          "win_rate": 47.0,
+          "avg_win": 0.805,
+          "avg_loss": -0.68,
+          "rr_ratio": 1.18,
+          "worst_trade": -2.148,
+          "hard_cuts": 23,
+          "pb_switches": 717,
+          "avg_hold_win_s": 281.6,
+          "avg_hold_loss_s": 465.3,
+          "playbook_counts": {
+            "PURSUIT_EXPLOIT": 3881,
+            "DUNKIRK_EVACUATE": 2867,
+            "BLITZ_SPEARHEAD": 1751,
+            "AZINCOURT_HOLD": 898,
+            "CANNAE_FLANK": 892,
+            "CRECY_AMBUSH": 511
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 35,
+              "sum_pnl": -6.414,
+              "avg_pnl": -0.183,
+              "win_pct": 42.9
+            },
+            "FLANK_HEDGE": {
+              "n": 4,
+              "sum_pnl": -2.133,
+              "avg_pnl": -0.533,
+              "win_pct": 25.0
+            },
+            "SPEARHEAD": {
+              "n": 5,
+              "sum_pnl": -1.344,
+              "avg_pnl": -0.269,
+              "win_pct": 40.0
+            },
+            "FLANK_TRAP": {
+              "n": 1,
+              "sum_pnl": -1.277,
+              "avg_pnl": -1.277,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 1,
+              "sum_pnl": -0.967,
+              "avg_pnl": -0.967,
+              "win_pct": 0.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 11,
+              "sum_pnl": -0.187,
+              "avg_pnl": -0.017,
+              "win_pct": 54.5
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 2,
+              "sum_pnl": -0.183,
+              "avg_pnl": -0.091,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L5": {
+              "n": 1,
+              "sum_pnl": -0.107,
+              "avg_pnl": -0.107,
+              "win_pct": 0.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 7,
+              "sum_pnl": 1.617,
+              "avg_pnl": 0.231,
+              "win_pct": 71.4
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": 2.341,
+              "avg_pnl": 1.17,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 2,
+              "sum_pnl": 2.72,
+              "avg_pnl": 1.36,
+              "win_pct": 50.0
+            },
+            "L5_BAIT": {
+              "n": 12,
+              "sum_pnl": 7.395,
+              "avg_pnl": 0.616,
+              "win_pct": 66.7
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 23,
+              "sum_pnl": -25.07,
+              "avg_pnl": -1.09,
+              "win_pct": 0.0,
+              "avg_hold_s": 553.5
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 2,
+              "sum_pnl": -2.143,
+              "avg_pnl": -1.071,
+              "win_pct": 0.0,
+              "avg_hold_s": 381.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 5,
+              "sum_pnl": -0.14,
+              "avg_pnl": -0.028,
+              "win_pct": 0.0,
+              "avg_hold_s": 1194.4
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 1,
+              "sum_pnl": -0.059,
+              "avg_pnl": -0.059,
+              "win_pct": 0.0,
+              "avg_hold_s": 582.0
+            },
+            "SL_HIT_WIN": {
+              "n": 1,
+              "sum_pnl": 0.146,
+              "avg_pnl": 0.146,
+              "win_pct": 100.0,
+              "avg_hold_s": 1296.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 2,
+              "sum_pnl": 0.218,
+              "avg_pnl": 0.109,
+              "win_pct": 50.0,
+              "avg_hold_s": 434.0
+            },
+            "T0_WAVE_TP": {
+              "n": 6,
+              "sum_pnl": 3.292,
+              "avg_pnl": 0.549,
+              "win_pct": 100.0,
+              "avg_hold_s": 640.0
+            },
+            "BASKET_TRAIL": {
+              "n": 43,
+              "sum_pnl": 25.218,
+              "avg_pnl": 0.586,
+              "win_pct": 72.1,
+              "avg_hold_s": 125.8
+            }
+          },
+          "elapsed_sec": 38.31
+        },
+        {
+          "label": "6_LIVE_DEC15_L2",
+          "source": "live_l2",
+          "day": "2026-12-15",
+          "span": "12-18 17:36 -> 12-18 18:14 CET",
+          "real_engines": true,
+          "btc_range_usd": [
+            44819.4,
+            44819.4
+          ],
+          "btc_move_usd": 0.0,
+          "n_1s_oos": 2314,
+          "pnl": 0.0,
+          "max_dd": 0.0,
+          "risk_adj_pnl": 0.0,
+          "trades": 2,
+          "closed_n": 2,
+          "win_rate": 100.0,
+          "avg_win": 0.0,
+          "avg_loss": 0.0,
+          "rr_ratio": 0.0,
+          "worst_trade": 0.0,
+          "hard_cuts": 0,
+          "pb_switches": 67,
+          "avg_hold_win_s": 2169.9,
+          "avg_hold_loss_s": 0.0,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 761,
+            "CANNAE_FLANK": 346,
+            "AZINCOURT_HOLD": 50
+          },
+          "entry_breakdown": {
+            "L5_BAIT": {
+              "n": 1,
+              "sum_pnl": 0.0,
+              "avg_pnl": 0.0,
+              "win_pct": 100.0
+            },
+            "SPEARHEAD": {
+              "n": 1,
+              "sum_pnl": 0.0,
+              "avg_pnl": 0.0,
+              "win_pct": 100.0
+            }
+          },
+          "exit_breakdown": {
+            "EOD_CLOSE": {
+              "n": 2,
+              "sum_pnl": 0.0,
+              "avg_pnl": 0.0,
+              "win_pct": 100.0,
+              "avg_hold_s": 2169.9
+            }
+          },
+          "elapsed_sec": 16.98
+        }
+      ],
+      "elapsed_sec": 77.05
+    },
+    "new_v6": {
+      "generated_utc": "2026-12-18T17:16:40.289930+00:00",
+      "total_pnl": -1.206,
+      "positive_windows": "2/6",
+      "worst_window_dd": 21.925,
+      "mean_win_rate": 60.9,
+      "mean_rr_ratio": 0.73,
+      "exit_totals": {
+        "BASKET_TRAIL": {
+          "n": 248,
+          "sum_pnl": 144.54,
+          "avg_pnl": 0.583
+        },
+        "CMD_BAIT_FILL_CUT": {
+          "n": 1,
+          "sum_pnl": -0.7,
+          "avg_pnl": -0.696
+        },
+        "CMD_BAIT_RECENTER": {
+          "n": 3,
+          "sum_pnl": 0.18,
+          "avg_pnl": 0.061
+        },
+        "CMD_FLANK_PRUNE": {
+          "n": 11,
+          "sum_pnl": -17.27,
+          "avg_pnl": -1.57
+        },
+        "CMD_HARD_COUNTER_CUT": {
+          "n": 134,
+          "sum_pnl": -216.6,
+          "avg_pnl": -1.616
+        },
+        "CMD_MIN_LOSS_EXIT": {
+          "n": 10,
+          "sum_pnl": -0.09,
+          "avg_pnl": -0.009
+        },
+        "CMD_PAIR_RESCUE": {
+          "n": 10,
+          "sum_pnl": 1.11,
+          "avg_pnl": 0.111
+        },
+        "CMD_SACRIFICE_DETACHED": {
+          "n": 1,
+          "sum_pnl": -2.39,
+          "avg_pnl": -2.393
+        },
+        "EOD_CLOSE": {
+          "n": 6,
+          "sum_pnl": -0.68,
+          "avg_pnl": -0.113
+        },
+        "SL_HIT_WIN": {
+          "n": 12,
+          "sum_pnl": 8.13,
+          "avg_pnl": 0.678
+        },
+        "T0_WAVE_TP": {
+          "n": 89,
+          "sum_pnl": 83.8,
+          "avg_pnl": 0.942
+        }
+      },
+      "windows": [
+        {
+          "label": "1_MEGA_VOL",
+          "source": "binance",
+          "day": "2026-12-04",
+          "span": "12-04 18:00 -> 12-04 23:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            41772.9,
+            50233.1
+          ],
+          "btc_move_usd": -4693.0,
+          "n_1s_oos": 21600,
+          "pnl": -10.191,
+          "max_dd": 21.925,
+          "risk_adj_pnl": -0.465,
+          "trades": 102,
+          "closed_n": 102,
+          "win_rate": 50.0,
+          "avg_win": 1.168,
+          "avg_loss": -1.376,
+          "rr_ratio": 0.85,
+          "worst_trade": -4.168,
+          "hard_cuts": 31,
+          "pb_switches": 935,
+          "avg_hold_win_s": 110.7,
+          "avg_hold_loss_s": 90.0,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 4895,
+            "AZINCOURT_HOLD": 3571,
+            "DUNKIRK_EVACUATE": 664,
+            "CANNAE_FLANK": 560,
+            "PURSUIT_EXPLOIT": 555,
+            "CRECY_AMBUSH": 555
+          },
+          "entry_breakdown": {
+            "BLITZ_RAID_L1": {
+              "n": 57,
+              "sum_pnl": -15.027,
+              "avg_pnl": -0.264,
+              "win_pct": 56.1
+            },
+            "PRESSURE_TRAP": {
+              "n": 17,
+              "sum_pnl": -0.788,
+              "avg_pnl": -0.046,
+              "win_pct": 17.6
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 2,
+              "sum_pnl": -0.212,
+              "avg_pnl": -0.106,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 1,
+              "sum_pnl": -0.112,
+              "avg_pnl": -0.112,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 3,
+              "sum_pnl": 0.466,
+              "avg_pnl": 0.155,
+              "win_pct": 66.7
+            },
+            "SPEARHEAD": {
+              "n": 22,
+              "sum_pnl": 5.068,
+              "avg_pnl": 0.23,
+              "win_pct": 63.6
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 31,
+              "sum_pnl": -63.513,
+              "avg_pnl": -2.049,
+              "win_pct": 0.0,
+              "avg_hold_s": 120.0
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 1,
+              "sum_pnl": -1.774,
+              "avg_pnl": -1.774,
+              "win_pct": 0.0,
+              "avg_hold_s": 546.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 1,
+              "sum_pnl": -0.112,
+              "avg_pnl": -0.112,
+              "win_pct": 0.0,
+              "avg_hold_s": 244.0
+            },
+            "SL_HIT_WIN": {
+              "n": 1,
+              "sum_pnl": 1.986,
+              "avg_pnl": 1.986,
+              "win_pct": 100.0,
+              "avg_hold_s": 28.0
+            },
+            "T0_WAVE_TP": {
+              "n": 23,
+              "sum_pnl": 23.573,
+              "avg_pnl": 1.025,
+              "win_pct": 100.0,
+              "avg_hold_s": 99.2
+            },
+            "BASKET_TRAIL": {
+              "n": 45,
+              "sum_pnl": 29.236,
+              "avg_pnl": 0.65,
+              "win_pct": 60.0,
+              "avg_hold_s": 76.0
+            }
+          },
+          "elapsed_sec": 36.22
+        },
+        {
+          "label": "2_TREND_UP",
+          "source": "binance",
+          "day": "2026-12-06",
+          "span": "12-06 09:00 -> 12-06 14:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            43644.2,
+            47264.6
+          ],
+          "btc_move_usd": 2027.9,
+          "n_1s_oos": 21600,
+          "pnl": -2.063,
+          "max_dd": 20.239,
+          "risk_adj_pnl": -0.102,
+          "trades": 120,
+          "closed_n": 120,
+          "win_rate": 54.2,
+          "avg_win": 0.882,
+          "avg_loss": -1.108,
+          "rr_ratio": 0.8,
+          "worst_trade": -3.031,
+          "hard_cuts": 29,
+          "pb_switches": 854,
+          "avg_hold_win_s": 118.5,
+          "avg_hold_loss_s": 141.0,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 4540,
+            "AZINCOURT_HOLD": 2157,
+            "PURSUIT_EXPLOIT": 1605,
+            "DUNKIRK_EVACUATE": 1316,
+            "CANNAE_FLANK": 827,
+            "CRECY_AMBUSH": 355
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 29,
+              "sum_pnl": -3.938,
+              "avg_pnl": -0.136,
+              "win_pct": 37.9
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": -2.886,
+              "avg_pnl": -2.886,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 5,
+              "sum_pnl": -1.728,
+              "avg_pnl": -0.346,
+              "win_pct": 60.0
+            },
+            "L5_BAIT": {
+              "n": 4,
+              "sum_pnl": -0.754,
+              "avg_pnl": -0.188,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": -0.666,
+              "avg_pnl": -0.333,
+              "win_pct": 50.0
+            },
+            "FLANK_TRAP": {
+              "n": 1,
+              "sum_pnl": -0.578,
+              "avg_pnl": -0.578,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 3,
+              "sum_pnl": -0.499,
+              "avg_pnl": -0.166,
+              "win_pct": 33.3
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.412,
+              "avg_pnl": -0.412,
+              "win_pct": 0.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 29,
+              "sum_pnl": 0.627,
+              "avg_pnl": 0.022,
+              "win_pct": 55.2
+            },
+            "FLANK_HEDGE": {
+              "n": 1,
+              "sum_pnl": 1.004,
+              "avg_pnl": 1.004,
+              "win_pct": 100.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 4,
+              "sum_pnl": 1.817,
+              "avg_pnl": 0.454,
+              "win_pct": 75.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 15,
+              "sum_pnl": 1.853,
+              "avg_pnl": 0.124,
+              "win_pct": 80.0
+            },
+            "SPEARHEAD": {
+              "n": 25,
+              "sum_pnl": 2.526,
+              "avg_pnl": 0.101,
+              "win_pct": 60.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 29,
+              "sum_pnl": -45.453,
+              "avg_pnl": -1.567,
+              "win_pct": 0.0,
+              "avg_hold_s": 198.1
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 3,
+              "sum_pnl": -5.397,
+              "avg_pnl": -1.799,
+              "win_pct": 0.0,
+              "avg_hold_s": 428.0
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": -0.545,
+              "avg_pnl": -0.545,
+              "win_pct": 0.0,
+              "avg_hold_s": 311.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 2,
+              "sum_pnl": 0.278,
+              "avg_pnl": 0.139,
+              "win_pct": 50.0,
+              "avg_hold_s": 160.0
+            },
+            "SL_HIT_WIN": {
+              "n": 3,
+              "sum_pnl": 1.857,
+              "avg_pnl": 0.619,
+              "win_pct": 100.0,
+              "avg_hold_s": 37.3
+            },
+            "T0_WAVE_TP": {
+              "n": 20,
+              "sum_pnl": 16.689,
+              "avg_pnl": 0.834,
+              "win_pct": 100.0,
+              "avg_hold_s": 128.5
+            },
+            "BASKET_TRAIL": {
+              "n": 62,
+              "sum_pnl": 28.938,
+              "avg_pnl": 0.467,
+              "win_pct": 66.1,
+              "avg_hold_s": 82.5
+            }
+          },
+          "elapsed_sec": 36.64
+        },
+        {
+          "label": "3_TREND_DOWN",
+          "source": "binance",
+          "day": "2026-12-03",
+          "span": "12-03 09:00 -> 12-03 14:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            50829.9,
+            55969.1
+          ],
+          "btc_move_usd": -3107.3,
+          "n_1s_oos": 21600,
+          "pnl": 17.699,
+          "max_dd": 15.577,
+          "risk_adj_pnl": 1.136,
+          "trades": 131,
+          "closed_n": 131,
+          "win_rate": 61.1,
+          "avg_win": 1.107,
+          "avg_loss": -1.348,
+          "rr_ratio": 0.82,
+          "worst_trade": -2.917,
+          "hard_cuts": 27,
+          "pb_switches": 1039,
+          "avg_hold_win_s": 91.1,
+          "avg_hold_loss_s": 77.0,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 5502,
+            "AZINCOURT_HOLD": 3044,
+            "PURSUIT_EXPLOIT": 983,
+            "DUNKIRK_EVACUATE": 488,
+            "CRECY_AMBUSH": 476,
+            "CANNAE_FLANK": 307
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 23,
+              "sum_pnl": -3.463,
+              "avg_pnl": -0.151,
+              "win_pct": 30.4
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 3,
+              "sum_pnl": -0.99,
+              "avg_pnl": -0.33,
+              "win_pct": 66.7
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 10,
+              "sum_pnl": -0.914,
+              "avg_pnl": -0.091,
+              "win_pct": 30.0
+            },
+            "SPEARHEAD": {
+              "n": 34,
+              "sum_pnl": 11.452,
+              "avg_pnl": 0.337,
+              "win_pct": 70.6
+            },
+            "BLITZ_RAID_L1": {
+              "n": 61,
+              "sum_pnl": 13.711,
+              "avg_pnl": 0.225,
+              "win_pct": 72.1
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 27,
+              "sum_pnl": -56.442,
+              "avg_pnl": -2.09,
+              "win_pct": 0.0,
+              "avg_hold_s": 88.3
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 2,
+              "sum_pnl": -4.479,
+              "avg_pnl": -2.24,
+              "win_pct": 0.0,
+              "avg_hold_s": 236.0
+            },
+            "CMD_SACRIFICE_DETACHED": {
+              "n": 1,
+              "sum_pnl": -2.393,
+              "avg_pnl": -2.393,
+              "win_pct": 0.0,
+              "avg_hold_s": 520.0
+            },
+            "SL_HIT_WIN": {
+              "n": 1,
+              "sum_pnl": 0.131,
+              "avg_pnl": 0.131,
+              "win_pct": 100.0,
+              "avg_hold_s": 436.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 2,
+              "sum_pnl": 0.25,
+              "avg_pnl": 0.125,
+              "win_pct": 100.0,
+              "avg_hold_s": 238.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 2,
+              "sum_pnl": 0.295,
+              "avg_pnl": 0.148,
+              "win_pct": 50.0,
+              "avg_hold_s": 282.0
+            },
+            "T0_WAVE_TP": {
+              "n": 29,
+              "sum_pnl": 31.255,
+              "avg_pnl": 1.078,
+              "win_pct": 100.0,
+              "avg_hold_s": 75.8
+            },
+            "BASKET_TRAIL": {
+              "n": 67,
+              "sum_pnl": 51.178,
+              "avg_pnl": 0.764,
+              "win_pct": 70.1,
+              "avg_hold_s": 62.1
+            }
+          },
+          "elapsed_sec": 36.24
+        },
+        {
+          "label": "4_CHOP_RANGE",
+          "source": "binance",
+          "day": "2026-12-02",
+          "span": "12-02 12:00 -> 12-02 17:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            59202.7,
+            60166.4
+          ],
+          "btc_move_usd": -462.5,
+          "n_1s_oos": 21600,
+          "pnl": -14.354,
+          "max_dd": 18.187,
+          "risk_adj_pnl": -0.789,
+          "trades": 89,
+          "closed_n": 89,
+          "win_rate": 46.1,
+          "avg_win": 0.643,
+          "avg_loss": -0.831,
+          "rr_ratio": 0.77,
+          "worst_trade": -1.875,
+          "hard_cuts": 29,
+          "pb_switches": 707,
+          "avg_hold_win_s": 236.0,
+          "avg_hold_loss_s": 288.9,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 3067,
+            "DUNKIRK_EVACUATE": 2203,
+            "PURSUIT_EXPLOIT": 1958,
+            "CANNAE_FLANK": 1796,
+            "AZINCOURT_HOLD": 1588,
+            "CRECY_AMBUSH": 188
+          },
+          "entry_breakdown": {
+            "L5_BAIT": {
+              "n": 8,
+              "sum_pnl": -7.596,
+              "avg_pnl": -0.949,
+              "win_pct": 12.5
+            },
+            "AMBUSH_TRAP": {
+              "n": 11,
+              "sum_pnl": -6.99,
+              "avg_pnl": -0.635,
+              "win_pct": 18.2
+            },
+            "BLITZ_RAID_L1": {
+              "n": 16,
+              "sum_pnl": -1.751,
+              "avg_pnl": -0.109,
+              "win_pct": 56.2
+            },
+            "FLANK_TRAP": {
+              "n": 4,
+              "sum_pnl": -1.227,
+              "avg_pnl": -0.307,
+              "win_pct": 25.0
+            },
+            "STRIKE_WAVE_W3": {
+              "n": 3,
+              "sum_pnl": -0.505,
+              "avg_pnl": -0.168,
+              "win_pct": 0.0
+            },
+            "FLANK_HEDGE_TRAIL": {
+              "n": 1,
+              "sum_pnl": -0.503,
+              "avg_pnl": -0.503,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 1,
+              "sum_pnl": -0.323,
+              "avg_pnl": -0.323,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.195,
+              "avg_pnl": -0.195,
+              "win_pct": 0.0
+            },
+            "SPEARHEAD": {
+              "n": 16,
+              "sum_pnl": 0.276,
+              "avg_pnl": 0.017,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 8,
+              "sum_pnl": 0.716,
+              "avg_pnl": 0.09,
+              "win_pct": 62.5
+            },
+            "PRESSURE_TRAP": {
+              "n": 16,
+              "sum_pnl": 2.111,
+              "avg_pnl": 0.132,
+              "win_pct": 68.8
+            },
+            "FLANK_HEDGE": {
+              "n": 4,
+              "sum_pnl": 2.46,
+              "avg_pnl": 0.615,
+              "win_pct": 100.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 29,
+              "sum_pnl": -32.839,
+              "avg_pnl": -1.132,
+              "win_pct": 0.0,
+              "avg_hold_s": 323.4
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 3,
+              "sum_pnl": -3.438,
+              "avg_pnl": -1.146,
+              "win_pct": 0.0,
+              "avg_hold_s": 775.3
+            },
+            "EOD_CLOSE": {
+              "n": 3,
+              "sum_pnl": -0.132,
+              "avg_pnl": -0.044,
+              "win_pct": 66.7,
+              "avg_hold_s": 757.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 2,
+              "sum_pnl": -0.089,
+              "avg_pnl": -0.044,
+              "win_pct": 0.0,
+              "avg_hold_s": 436.0
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 2,
+              "sum_pnl": 0.241,
+              "avg_pnl": 0.121,
+              "win_pct": 50.0,
+              "avg_hold_s": 204.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 4,
+              "sum_pnl": 0.354,
+              "avg_pnl": 0.089,
+              "win_pct": 50.0,
+              "avg_hold_s": 214.0
+            },
+            "SL_HIT_WIN": {
+              "n": 5,
+              "sum_pnl": 3.66,
+              "avg_pnl": 0.732,
+              "win_pct": 100.0,
+              "avg_hold_s": 260.0
+            },
+            "BASKET_TRAIL": {
+              "n": 27,
+              "sum_pnl": 8.365,
+              "avg_pnl": 0.31,
+              "win_pct": 66.7,
+              "avg_hold_s": 136.2
+            },
+            "T0_WAVE_TP": {
+              "n": 14,
+              "sum_pnl": 10.352,
+              "avg_pnl": 0.739,
+              "win_pct": 92.9,
+              "avg_hold_s": 175.1
+            }
+          },
+          "elapsed_sec": 36.08
+        },
+        {
+          "label": "5_QUIET_WKND",
+          "source": "binance",
+          "day": "2026-12-13",
+          "span": "12-13 05:00 -> 12-13 10:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            47573.0,
+            48696.3
+          ],
+          "btc_move_usd": -412.6,
+          "n_1s_oos": 21600,
+          "pnl": 7.703,
+          "max_dd": 14.148,
+          "risk_adj_pnl": 0.544,
+          "trades": 81,
+          "closed_n": 81,
+          "win_rate": 54.3,
+          "avg_win": 0.736,
+          "avg_loss": -0.659,
+          "rr_ratio": 1.12,
+          "worst_trade": -1.242,
+          "hard_cuts": 18,
+          "pb_switches": 514,
+          "avg_hold_win_s": 306.9,
+          "avg_hold_loss_s": 376.3,
+          "playbook_counts": {
+            "DUNKIRK_EVACUATE": 4106,
+            "PURSUIT_EXPLOIT": 3796,
+            "BLITZ_SPEARHEAD": 1492,
+            "AZINCOURT_HOLD": 739,
+            "CANNAE_FLANK": 659,
+            "CRECY_AMBUSH": 8
+          },
+          "entry_breakdown": {
+            "BLITZ_PYRAMID_L2": {
+              "n": 3,
+              "sum_pnl": -1.289,
+              "avg_pnl": -0.43,
+              "win_pct": 33.3
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 1,
+              "sum_pnl": -0.967,
+              "avg_pnl": -0.967,
+              "win_pct": 0.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 9,
+              "sum_pnl": -0.744,
+              "avg_pnl": -0.083,
+              "win_pct": 44.4
+            },
+            "SELL_LIMIT": {
+              "n": 1,
+              "sum_pnl": -0.696,
+              "avg_pnl": -0.696,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L5": {
+              "n": 2,
+              "sum_pnl": -0.338,
+              "avg_pnl": -0.169,
+              "win_pct": 0.0
+            },
+            "L5_BAIT": {
+              "n": 10,
+              "sum_pnl": -0.141,
+              "avg_pnl": -0.014,
+              "win_pct": 60.0
+            },
+            "FLANK_HEDGE": {
+              "n": 4,
+              "sum_pnl": -0.118,
+              "avg_pnl": -0.03,
+              "win_pct": 50.0
+            },
+            "PRESSURE_TRAP": {
+              "n": 38,
+              "sum_pnl": 1.415,
+              "avg_pnl": 0.037,
+              "win_pct": 57.9
+            },
+            "AMBUSH_TRAP": {
+              "n": 3,
+              "sum_pnl": 2.218,
+              "avg_pnl": 0.739,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": 2.699,
+              "avg_pnl": 1.349,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 2,
+              "sum_pnl": 2.82,
+              "avg_pnl": 1.41,
+              "win_pct": 50.0
+            },
+            "SPEARHEAD": {
+              "n": 6,
+              "sum_pnl": 3.145,
+              "avg_pnl": 0.524,
+              "win_pct": 50.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 18,
+              "sum_pnl": -18.354,
+              "avg_pnl": -1.02,
+              "win_pct": 0.0,
+              "avg_hold_s": 474.9
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 2,
+              "sum_pnl": -2.185,
+              "avg_pnl": -1.093,
+              "win_pct": 0.0,
+              "avg_hold_s": 1273.0
+            },
+            "CMD_BAIT_FILL_CUT": {
+              "n": 1,
+              "sum_pnl": -0.696,
+              "avg_pnl": -0.696,
+              "win_pct": 0.0,
+              "avg_hold_s": 4.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 5,
+              "sum_pnl": -0.135,
+              "avg_pnl": -0.027,
+              "win_pct": 40.0,
+              "avg_hold_s": 598.0
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 1,
+              "sum_pnl": -0.059,
+              "avg_pnl": -0.059,
+              "win_pct": 0.0,
+              "avg_hold_s": 582.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 2,
+              "sum_pnl": 0.18,
+              "avg_pnl": 0.09,
+              "win_pct": 50.0,
+              "avg_hold_s": 374.0
+            },
+            "SL_HIT_WIN": {
+              "n": 2,
+              "sum_pnl": 0.497,
+              "avg_pnl": 0.249,
+              "win_pct": 100.0,
+              "avg_hold_s": 775.0
+            },
+            "T0_WAVE_TP": {
+              "n": 3,
+              "sum_pnl": 1.929,
+              "avg_pnl": 0.643,
+              "win_pct": 100.0,
+              "avg_hold_s": 1036.0
+            },
+            "BASKET_TRAIL": {
+              "n": 47,
+              "sum_pnl": 26.826,
+              "avg_pnl": 0.571,
+              "win_pct": 76.6,
+              "avg_hold_s": 156.4
+            }
+          },
+          "elapsed_sec": 36.93
+        },
+        {
+          "label": "6_LIVE_DEC15_L2",
+          "source": "live_l2",
+          "day": "2026-12-15",
+          "span": "12-18 17:36 -> 12-18 18:16 CET",
+          "real_engines": true,
+          "btc_range_usd": [
+            44819.4,
+            44819.4
+          ],
+          "btc_move_usd": 0.0,
+          "n_1s_oos": 2393,
+          "pnl": 0.0,
+          "max_dd": 0.0,
+          "risk_adj_pnl": 0.0,
+          "trades": 2,
+          "closed_n": 2,
+          "win_rate": 100.0,
+          "avg_win": 0.0,
+          "avg_loss": 0.0,
+          "rr_ratio": 0.0,
+          "worst_trade": 0.0,
+          "hard_cuts": 0,
+          "pb_switches": 15,
+          "avg_hold_win_s": 2248.0,
+          "avg_hold_loss_s": 0.0,
+          "playbook_counts": {
+            "CANNAE_FLANK": 1107,
+            "AZINCOURT_HOLD": 61,
+            "BLITZ_SPEARHEAD": 22,
+            "CRECY_AMBUSH": 6
+          },
+          "entry_breakdown": {
+            "L5_BAIT": {
+              "n": 1,
+              "sum_pnl": 0.0,
+              "avg_pnl": 0.0,
+              "win_pct": 100.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 1,
+              "sum_pnl": 0.0,
+              "avg_pnl": 0.0,
+              "win_pct": 100.0
+            }
+          },
+          "exit_breakdown": {
+            "EOD_CLOSE": {
+              "n": 2,
+              "sum_pnl": 0.0,
+              "avg_pnl": 0.0,
+              "win_pct": 100.0,
+              "avg_hold_s": 2248.0
+            }
+          },
+          "elapsed_sec": 16.67
+        }
+      ],
+      "elapsed_sec": 73.28
+    }
+  },
+  "blind_holdout_ab": {
+    "old_v5_c1": {
+      "generated_utc": "2026-12-18T17:18:11.189875+00:00",
+      "total_pnl": -20.279,
+      "positive_windows": "3/6",
+      "worst_window_dd": 28.96,
+      "mean_win_rate": 51.8,
+      "mean_rr_ratio": 0.88,
+      "exit_totals": {
+        "BASKET_TRAIL": {
+          "n": 242,
+          "sum_pnl": 129.14,
+          "avg_pnl": 0.534
+        },
+        "CMD_BAIT_ABORT": {
+          "n": 3,
+          "sum_pnl": 0.43,
+          "avg_pnl": 0.144
+        },
+        "CMD_BAIT_FILL_CUT": {
+          "n": 2,
+          "sum_pnl": -2.58,
+          "avg_pnl": -1.292
+        },
+        "CMD_BAIT_PULL": {
+          "n": 5,
+          "sum_pnl": 0.68,
+          "avg_pnl": 0.135
+        },
+        "CMD_BAIT_RECENTER": {
+          "n": 5,
+          "sum_pnl": 0.52,
+          "avg_pnl": 0.105
+        },
+        "CMD_FLANK_PRUNE": {
+          "n": 15,
+          "sum_pnl": -20.87,
+          "avg_pnl": -1.391
+        },
+        "CMD_HARD_COUNTER_CUT": {
+          "n": 162,
+          "sum_pnl": -242.06,
+          "avg_pnl": -1.494
+        },
+        "CMD_HARVEST_WING": {
+          "n": 3,
+          "sum_pnl": 2.97,
+          "avg_pnl": 0.989
+        },
+        "CMD_L5_BAIT": {
+          "n": 1,
+          "sum_pnl": -3.45,
+          "avg_pnl": -3.451
+        },
+        "CMD_MIN_LOSS_EXIT": {
+          "n": 12,
+          "sum_pnl": -0.88,
+          "avg_pnl": -0.074
+        },
+        "CMD_PAIR_RESCUE": {
+          "n": 42,
+          "sum_pnl": 6.26,
+          "avg_pnl": 0.149
+        },
+        "EOD_CLOSE": {
+          "n": 8,
+          "sum_pnl": -2.81,
+          "avg_pnl": -0.352
+        },
+        "SL_HIT_LOSS": {
+          "n": 3,
+          "sum_pnl": -0.64,
+          "avg_pnl": -0.212
+        },
+        "SL_HIT_WIN": {
+          "n": 14,
+          "sum_pnl": 6.21,
+          "avg_pnl": 0.443
+        },
+        "T0_WAVE_TP": {
+          "n": 141,
+          "sum_pnl": 103.09,
+          "avg_pnl": 0.731
+        }
+      },
+      "windows": [
+        {
+          "label": "H1_MEGA_VOL",
+          "source": "binance",
+          "day": "2026-12-05",
+          "span": "12-05 10:00 -> 12-05 15:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            40836.3,
+            44922.6
+          ],
+          "btc_move_usd": -2106.0,
+          "n_1s_oos": 21600,
+          "pnl": -15.162,
+          "max_dd": 20.409,
+          "risk_adj_pnl": -0.743,
+          "trades": 139,
+          "closed_n": 139,
+          "win_rate": 50.4,
+          "avg_win": 1.273,
+          "avg_loss": -1.514,
+          "rr_ratio": 0.84,
+          "worst_trade": -4.187,
+          "hard_cuts": 40,
+          "pb_switches": 970,
+          "avg_hold_win_s": 109.2,
+          "avg_hold_loss_s": 88.4,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 6402,
+            "AZINCOURT_HOLD": 2875,
+            "CANNAE_FLANK": 800,
+            "DUNKIRK_EVACUATE": 381,
+            "PURSUIT_EXPLOIT": 200,
+            "CRECY_AMBUSH": 142
+          },
+          "entry_breakdown": {
+            "BLITZ_RAID_L1": {
+              "n": 90,
+              "sum_pnl": -15.728,
+              "avg_pnl": -0.175,
+              "win_pct": 58.9
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 2,
+              "sum_pnl": -5.409,
+              "avg_pnl": -2.704,
+              "win_pct": 0.0
+            },
+            "PRESSURE_TRAP": {
+              "n": 17,
+              "sum_pnl": -3.549,
+              "avg_pnl": -0.209,
+              "win_pct": 17.6
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 8,
+              "sum_pnl": -1.989,
+              "avg_pnl": -0.249,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 4,
+              "sum_pnl": -1.635,
+              "avg_pnl": -0.409,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 2,
+              "sum_pnl": -0.853,
+              "avg_pnl": -0.427,
+              "win_pct": 0.0
+            },
+            "L5_BAIT": {
+              "n": 1,
+              "sum_pnl": -0.837,
+              "avg_pnl": -0.837,
+              "win_pct": 0.0
+            },
+            "SPEARHEAD": {
+              "n": 15,
+              "sum_pnl": 14.644,
+              "avg_pnl": 0.976,
+              "win_pct": 80.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 40,
+              "sum_pnl": -90.665,
+              "avg_pnl": -2.267,
+              "win_pct": 0.0,
+              "avg_hold_s": 136.8
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 1,
+              "sum_pnl": -2.435,
+              "avg_pnl": -2.435,
+              "win_pct": 0.0,
+              "avg_hold_s": 244.0
+            },
+            "CMD_BAIT_FILL_CUT": {
+              "n": 1,
+              "sum_pnl": -0.837,
+              "avg_pnl": -0.837,
+              "win_pct": 0.0,
+              "avg_hold_s": 2.0
+            },
+            "SL_HIT_WIN": {
+              "n": 1,
+              "sum_pnl": 0.004,
+              "avg_pnl": 0.004,
+              "win_pct": 100.0,
+              "avg_hold_s": 710.0
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": 0.078,
+              "avg_pnl": 0.078,
+              "win_pct": 100.0,
+              "avg_hold_s": 121.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 2,
+              "sum_pnl": 0.421,
+              "avg_pnl": 0.21,
+              "win_pct": 50.0,
+              "avg_hold_s": 145.0
+            },
+            "BASKET_TRAIL": {
+              "n": 58,
+              "sum_pnl": 36.267,
+              "avg_pnl": 0.625,
+              "win_pct": 56.9,
+              "avg_hold_s": 57.9
+            },
+            "T0_WAVE_TP": {
+              "n": 35,
+              "sum_pnl": 41.813,
+              "avg_pnl": 1.195,
+              "win_pct": 97.1,
+              "avg_hold_s": 101.5
+            }
+          },
+          "elapsed_sec": 38.66
+        },
+        {
+          "label": "H2_TREND_UP",
+          "source": "binance",
+          "day": "2026-12-09",
+          "span": "12-09 10:00 -> 12-09 15:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            48129.3,
+            50861.9
+          ],
+          "btc_move_usd": 2402.7,
+          "n_1s_oos": 21600,
+          "pnl": 14.663,
+          "max_dd": 8.305,
+          "risk_adj_pnl": 1.766,
+          "trades": 101,
+          "closed_n": 101,
+          "win_rate": 58.4,
+          "avg_win": 0.873,
+          "avg_loss": -0.891,
+          "rr_ratio": 0.98,
+          "worst_trade": -2.812,
+          "hard_cuts": 17,
+          "pb_switches": 1000,
+          "avg_hold_win_s": 206.3,
+          "avg_hold_loss_s": 188.2,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 3944,
+            "PURSUIT_EXPLOIT": 2595,
+            "AZINCOURT_HOLD": 2066,
+            "CANNAE_FLANK": 1127,
+            "DUNKIRK_EVACUATE": 979,
+            "CRECY_AMBUSH": 89
+          },
+          "entry_breakdown": {
+            "STRIKE_WAVE_W2": {
+              "n": 2,
+              "sum_pnl": -2.924,
+              "avg_pnl": -1.462,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 3,
+              "sum_pnl": -1.298,
+              "avg_pnl": -0.433,
+              "win_pct": 33.3
+            },
+            "HARVEST_WING": {
+              "n": 1,
+              "sum_pnl": -1.084,
+              "avg_pnl": -1.084,
+              "win_pct": 0.0
+            },
+            "FLANK_TRAP": {
+              "n": 5,
+              "sum_pnl": -1.005,
+              "avg_pnl": -0.201,
+              "win_pct": 40.0
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": -0.877,
+              "avg_pnl": -0.877,
+              "win_pct": 0.0
+            },
+            "L5_BAIT": {
+              "n": 5,
+              "sum_pnl": -0.678,
+              "avg_pnl": -0.136,
+              "win_pct": 60.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.228,
+              "avg_pnl": -0.228,
+              "win_pct": 0.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 19,
+              "sum_pnl": -0.071,
+              "avg_pnl": -0.004,
+              "win_pct": 52.6
+            },
+            "PRESSURE_TRAP": {
+              "n": 20,
+              "sum_pnl": 0.02,
+              "avg_pnl": 0.001,
+              "win_pct": 45.0
+            },
+            "AMBUSH_CLEAN": {
+              "n": 1,
+              "sum_pnl": 0.475,
+              "avg_pnl": 0.475,
+              "win_pct": 100.0
+            },
+            "FLANK_HEDGE": {
+              "n": 1,
+              "sum_pnl": 0.786,
+              "avg_pnl": 0.786,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 11,
+              "sum_pnl": 2.424,
+              "avg_pnl": 0.22,
+              "win_pct": 72.7
+            },
+            "AMBUSH_TRAP": {
+              "n": 14,
+              "sum_pnl": 4.939,
+              "avg_pnl": 0.353,
+              "win_pct": 78.6
+            },
+            "SPEARHEAD": {
+              "n": 17,
+              "sum_pnl": 13.627,
+              "avg_pnl": 0.802,
+              "win_pct": 76.5
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 17,
+              "sum_pnl": -26.813,
+              "avg_pnl": -1.577,
+              "win_pct": 0.0,
+              "avg_hold_s": 239.8
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 3,
+              "sum_pnl": -3.726,
+              "avg_pnl": -1.242,
+              "win_pct": 0.0,
+              "avg_hold_s": 605.3
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": -0.82,
+              "avg_pnl": -0.82,
+              "win_pct": 0.0,
+              "avg_hold_s": 199.0
+            },
+            "SL_HIT_WIN": {
+              "n": 3,
+              "sum_pnl": 0.52,
+              "avg_pnl": 0.173,
+              "win_pct": 100.0,
+              "avg_hold_s": 542.7
+            },
+            "CMD_HARVEST_WING": {
+              "n": 1,
+              "sum_pnl": 1.035,
+              "avg_pnl": 1.035,
+              "win_pct": 100.0,
+              "avg_hold_s": 114.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 9,
+              "sum_pnl": 1.943,
+              "avg_pnl": 0.216,
+              "win_pct": 55.6,
+              "avg_hold_s": 488.9
+            },
+            "T0_WAVE_TP": {
+              "n": 22,
+              "sum_pnl": 13.955,
+              "avg_pnl": 0.634,
+              "win_pct": 90.9,
+              "avg_hold_s": 114.4
+            },
+            "BASKET_TRAIL": {
+              "n": 45,
+              "sum_pnl": 28.011,
+              "avg_pnl": 0.622,
+              "win_pct": 66.7,
+              "avg_hold_s": 118.4
+            }
+          },
+          "elapsed_sec": 38.71
+        },
+        {
+          "label": "H3_TREND_DOWN",
+          "source": "binance",
+          "day": "2026-12-10",
+          "span": "12-10 12:30 -> 12-10 18:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            47160.3,
+            48759.4
+          ],
+          "btc_move_usd": -640.3,
+          "n_1s_oos": 21600,
+          "pnl": -27.144,
+          "max_dd": 28.96,
+          "risk_adj_pnl": -0.937,
+          "trades": 112,
+          "closed_n": 112,
+          "win_rate": 42.9,
+          "avg_win": 0.753,
+          "avg_loss": -1.005,
+          "rr_ratio": 0.75,
+          "worst_trade": -3.451,
+          "hard_cuts": 38,
+          "pb_switches": 1036,
+          "avg_hold_win_s": 237.2,
+          "avg_hold_loss_s": 189.1,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 3653,
+            "AZINCOURT_HOLD": 2252,
+            "PURSUIT_EXPLOIT": 2021,
+            "CANNAE_FLANK": 1484,
+            "DUNKIRK_EVACUATE": 1115,
+            "CRECY_AMBUSH": 275
+          },
+          "entry_breakdown": {
+            "BLITZ_PYRAMID_L2": {
+              "n": 13,
+              "sum_pnl": -9.227,
+              "avg_pnl": -0.71,
+              "win_pct": 15.4
+            },
+            "PRESSURE_TRAP": {
+              "n": 19,
+              "sum_pnl": -4.904,
+              "avg_pnl": -0.258,
+              "win_pct": 31.6
+            },
+            "SPEARHEAD": {
+              "n": 14,
+              "sum_pnl": -4.789,
+              "avg_pnl": -0.342,
+              "win_pct": 42.9
+            },
+            "L5_BAIT": {
+              "n": 11,
+              "sum_pnl": -4.003,
+              "avg_pnl": -0.364,
+              "win_pct": 45.5
+            },
+            "SELL_LIMIT": {
+              "n": 1,
+              "sum_pnl": -3.451,
+              "avg_pnl": -3.451,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 2,
+              "sum_pnl": -2.423,
+              "avg_pnl": -1.212,
+              "win_pct": 0.0
+            },
+            "PAIR_RESCUE": {
+              "n": 1,
+              "sum_pnl": -1.235,
+              "avg_pnl": -1.235,
+              "win_pct": 0.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 13,
+              "sum_pnl": -1.101,
+              "avg_pnl": -0.085,
+              "win_pct": 61.5
+            },
+            "FLANK_TRAP": {
+              "n": 4,
+              "sum_pnl": -0.743,
+              "avg_pnl": -0.186,
+              "win_pct": 50.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 1,
+              "sum_pnl": -0.235,
+              "avg_pnl": -0.235,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W5": {
+              "n": 1,
+              "sum_pnl": -0.153,
+              "avg_pnl": -0.153,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": 0.017,
+              "avg_pnl": 0.017,
+              "win_pct": 100.0
+            },
+            "FLANK_HEDGE": {
+              "n": 3,
+              "sum_pnl": 1.737,
+              "avg_pnl": 0.579,
+              "win_pct": 66.7
+            },
+            "BLITZ_RAID_L1": {
+              "n": 28,
+              "sum_pnl": 2.332,
+              "avg_pnl": 0.083,
+              "win_pct": 57.1
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 38,
+              "sum_pnl": -46.71,
+              "avg_pnl": -1.229,
+              "win_pct": 0.0,
+              "avg_hold_s": 219.0
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 4,
+              "sum_pnl": -6.016,
+              "avg_pnl": -1.504,
+              "win_pct": 0.0,
+              "avg_hold_s": 327.0
+            },
+            "CMD_L5_BAIT": {
+              "n": 1,
+              "sum_pnl": -3.451,
+              "avg_pnl": -3.451,
+              "win_pct": 0.0,
+              "avg_hold_s": 2.0
+            },
+            "CMD_BAIT_FILL_CUT": {
+              "n": 1,
+              "sum_pnl": -1.748,
+              "avg_pnl": -1.748,
+              "win_pct": 0.0,
+              "avg_hold_s": 2.0
+            },
+            "SL_HIT_LOSS": {
+              "n": 2,
+              "sum_pnl": -0.601,
+              "avg_pnl": -0.3,
+              "win_pct": 0.0,
+              "avg_hold_s": 221.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 3,
+              "sum_pnl": -0.292,
+              "avg_pnl": -0.097,
+              "win_pct": 0.0,
+              "avg_hold_s": 410.7
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 8,
+              "sum_pnl": 0.875,
+              "avg_pnl": 0.109,
+              "win_pct": 50.0,
+              "avg_hold_s": 307.2
+            },
+            "SL_HIT_WIN": {
+              "n": 5,
+              "sum_pnl": 1.464,
+              "avg_pnl": 0.293,
+              "win_pct": 100.0,
+              "avg_hold_s": 455.6
+            },
+            "CMD_HARVEST_WING": {
+              "n": 2,
+              "sum_pnl": 1.933,
+              "avg_pnl": 0.966,
+              "win_pct": 100.0,
+              "avg_hold_s": 441.0
+            },
+            "BASKET_TRAIL": {
+              "n": 28,
+              "sum_pnl": 12.523,
+              "avg_pnl": 0.447,
+              "win_pct": 60.7,
+              "avg_hold_s": 117.1
+            },
+            "T0_WAVE_TP": {
+              "n": 20,
+              "sum_pnl": 13.846,
+              "avg_pnl": 0.692,
+              "win_pct": 100.0,
+              "avg_hold_s": 164.2
+            }
+          },
+          "elapsed_sec": 38.67
+        },
+        {
+          "label": "H4_CHOP_RANGE",
+          "source": "binance",
+          "day": "2026-12-11",
+          "span": "12-11 12:30 -> 12-11 18:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            45642.2,
+            47039.8
+          ],
+          "btc_move_usd": 10.1,
+          "n_1s_oos": 21600,
+          "pnl": 0.432,
+          "max_dd": 10.682,
+          "risk_adj_pnl": 0.04,
+          "trades": 132,
+          "closed_n": 132,
+          "win_rate": 53.8,
+          "avg_win": 0.713,
+          "avg_loss": -0.828,
+          "rr_ratio": 0.86,
+          "worst_trade": -1.972,
+          "hard_cuts": 33,
+          "pb_switches": 1305,
+          "avg_hold_win_s": 168.4,
+          "avg_hold_loss_s": 208.0,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 4003,
+            "PURSUIT_EXPLOIT": 2217,
+            "AZINCOURT_HOLD": 1594,
+            "DUNKIRK_EVACUATE": 1485,
+            "CANNAE_FLANK": 1114,
+            "CRECY_AMBUSH": 387
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 28,
+              "sum_pnl": -6.481,
+              "avg_pnl": -0.231,
+              "win_pct": 39.3
+            },
+            "AMBUSH_TRAP": {
+              "n": 25,
+              "sum_pnl": -5.484,
+              "avg_pnl": -0.219,
+              "win_pct": 44.0
+            },
+            "FLANK_HEDGE": {
+              "n": 4,
+              "sum_pnl": -1.53,
+              "avg_pnl": -0.382,
+              "win_pct": 25.0
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": -1.511,
+              "avg_pnl": -1.511,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W5": {
+              "n": 1,
+              "sum_pnl": -0.19,
+              "avg_pnl": -0.19,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W3": {
+              "n": 1,
+              "sum_pnl": 0.155,
+              "avg_pnl": 0.155,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 1,
+              "sum_pnl": 0.493,
+              "avg_pnl": 0.493,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 4,
+              "sum_pnl": 1.334,
+              "avg_pnl": 0.334,
+              "win_pct": 50.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 31,
+              "sum_pnl": 1.584,
+              "avg_pnl": 0.051,
+              "win_pct": 54.8
+            },
+            "SPEARHEAD": {
+              "n": 6,
+              "sum_pnl": 2.172,
+              "avg_pnl": 0.362,
+              "win_pct": 83.3
+            },
+            "FLANK_TRAP": {
+              "n": 2,
+              "sum_pnl": 2.307,
+              "avg_pnl": 1.153,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 15,
+              "sum_pnl": 2.448,
+              "avg_pnl": 0.163,
+              "win_pct": 73.3
+            },
+            "L5_BAIT": {
+              "n": 13,
+              "sum_pnl": 4.788,
+              "avg_pnl": 0.368,
+              "win_pct": 69.2
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 33,
+              "sum_pnl": -39.925,
+              "avg_pnl": -1.21,
+              "win_pct": 0.0,
+              "avg_hold_s": 252.1
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 2,
+              "sum_pnl": -2.876,
+              "avg_pnl": -1.438,
+              "win_pct": 0.0,
+              "avg_hold_s": 496.0
+            },
+            "EOD_CLOSE": {
+              "n": 2,
+              "sum_pnl": -1.452,
+              "avg_pnl": -0.726,
+              "win_pct": 0.0,
+              "avg_hold_s": 205.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 3,
+              "sum_pnl": -0.203,
+              "avg_pnl": -0.068,
+              "win_pct": 0.0,
+              "avg_hold_s": 430.0
+            },
+            "SL_HIT_LOSS": {
+              "n": 1,
+              "sum_pnl": -0.036,
+              "avg_pnl": -0.036,
+              "win_pct": 0.0,
+              "avg_hold_s": 100.0
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 2,
+              "sum_pnl": 0.381,
+              "avg_pnl": 0.191,
+              "win_pct": 50.0,
+              "avg_hold_s": 330.0
+            },
+            "SL_HIT_WIN": {
+              "n": 3,
+              "sum_pnl": 0.899,
+              "avg_pnl": 0.3,
+              "win_pct": 100.0,
+              "avg_hold_s": 452.7
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 7,
+              "sum_pnl": 0.934,
+              "avg_pnl": 0.133,
+              "win_pct": 57.1,
+              "avg_hold_s": 183.1
+            },
+            "BASKET_TRAIL": {
+              "n": 41,
+              "sum_pnl": 19.248,
+              "avg_pnl": 0.469,
+              "win_pct": 68.3,
+              "avg_hold_s": 126.6
+            },
+            "T0_WAVE_TP": {
+              "n": 38,
+              "sum_pnl": 23.116,
+              "avg_pnl": 0.608,
+              "win_pct": 92.1,
+              "avg_hold_s": 132.6
+            }
+          },
+          "elapsed_sec": 37.92
+        },
+        {
+          "label": "H5_QUIET_WKND",
+          "source": "binance",
+          "day": "2026-12-12",
+          "span": "12-12 12:30 -> 12-12 18:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            47533.1,
+            48261.6
+          ],
+          "btc_move_usd": -10.3,
+          "n_1s_oos": 21600,
+          "pnl": -2.925,
+          "max_dd": 5.23,
+          "risk_adj_pnl": -0.559,
+          "trades": 72,
+          "closed_n": 72,
+          "win_rate": 51.4,
+          "avg_win": 0.525,
+          "avg_loss": -0.655,
+          "rr_ratio": 0.8,
+          "worst_trade": -1.319,
+          "hard_cuts": 14,
+          "pb_switches": 723,
+          "avg_hold_win_s": 339.2,
+          "avg_hold_loss_s": 442.4,
+          "playbook_counts": {
+            "DUNKIRK_EVACUATE": 3012,
+            "CANNAE_FLANK": 2278,
+            "PURSUIT_EXPLOIT": 2031,
+            "BLITZ_SPEARHEAD": 1834,
+            "AZINCOURT_HOLD": 1250,
+            "CRECY_AMBUSH": 395
+          },
+          "entry_breakdown": {
+            "L5_BAIT": {
+              "n": 9,
+              "sum_pnl": -3.807,
+              "avg_pnl": -0.423,
+              "win_pct": 33.3
+            },
+            "BLITZ_RAID_L1": {
+              "n": 14,
+              "sum_pnl": -1.788,
+              "avg_pnl": -0.128,
+              "win_pct": 50.0
+            },
+            "PAIR_RESCUE": {
+              "n": 1,
+              "sum_pnl": -1.089,
+              "avg_pnl": -1.089,
+              "win_pct": 0.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 7,
+              "sum_pnl": -0.612,
+              "avg_pnl": -0.087,
+              "win_pct": 57.1
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 7,
+              "sum_pnl": -0.276,
+              "avg_pnl": -0.039,
+              "win_pct": 71.4
+            },
+            "FLANK_TRAP": {
+              "n": 3,
+              "sum_pnl": -0.27,
+              "avg_pnl": -0.09,
+              "win_pct": 33.3
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 4,
+              "sum_pnl": -0.197,
+              "avg_pnl": -0.049,
+              "win_pct": 25.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.073,
+              "avg_pnl": -0.073,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 3,
+              "sum_pnl": 0.061,
+              "avg_pnl": 0.02,
+              "win_pct": 66.7
+            },
+            "FLANK_HEDGE": {
+              "n": 2,
+              "sum_pnl": 0.068,
+              "avg_pnl": 0.034,
+              "win_pct": 50.0
+            },
+            "PRESSURE_TRAP": {
+              "n": 16,
+              "sum_pnl": 1.267,
+              "avg_pnl": 0.079,
+              "win_pct": 56.2
+            },
+            "SPEARHEAD": {
+              "n": 5,
+              "sum_pnl": 3.209,
+              "avg_pnl": 0.642,
+              "win_pct": 80.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 14,
+              "sum_pnl": -15.279,
+              "avg_pnl": -1.091,
+              "win_pct": 0.0,
+              "avg_hold_s": 749.3
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 2,
+              "sum_pnl": -2.408,
+              "avg_pnl": -1.204,
+              "win_pct": 0.0,
+              "avg_hold_s": 1159.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 2,
+              "sum_pnl": -0.102,
+              "avg_pnl": -0.051,
+              "win_pct": 0.0,
+              "avg_hold_s": 486.0
+            },
+            "EOD_CLOSE": {
+              "n": 2,
+              "sum_pnl": 0.135,
+              "avg_pnl": 0.068,
+              "win_pct": 50.0,
+              "avg_hold_s": 719.0
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 3,
+              "sum_pnl": 0.143,
+              "avg_pnl": 0.048,
+              "win_pct": 66.7,
+              "avg_hold_s": 215.3
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 4,
+              "sum_pnl": 0.736,
+              "avg_pnl": 0.184,
+              "win_pct": 50.0,
+              "avg_hold_s": 1006.0
+            },
+            "T0_WAVE_TP": {
+              "n": 13,
+              "sum_pnl": 4.964,
+              "avg_pnl": 0.382,
+              "win_pct": 84.6,
+              "avg_hold_s": 196.3
+            },
+            "BASKET_TRAIL": {
+              "n": 32,
+              "sum_pnl": 8.303,
+              "avg_pnl": 0.259,
+              "win_pct": 65.6,
+              "avg_hold_s": 174.8
+            }
+          },
+          "elapsed_sec": 38.13
+        },
+        {
+          "label": "H6_BEAR_DAY",
+          "source": "binance",
+          "day": "2026-12-14",
+          "span": "12-14 17:30 -> 12-14 23:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            45055.2,
+            46876.9
+          ],
+          "btc_move_usd": -1016.5,
+          "n_1s_oos": 21600,
+          "pnl": 9.857,
+          "max_dd": 9.306,
+          "risk_adj_pnl": 1.059,
+          "trades": 102,
+          "closed_n": 102,
+          "win_rate": 53.9,
+          "avg_win": 0.786,
+          "avg_loss": -0.731,
+          "rr_ratio": 1.07,
+          "worst_trade": -2.375,
+          "hard_cuts": 20,
+          "pb_switches": 1010,
+          "avg_hold_win_s": 328.9,
+          "avg_hold_loss_s": 332.6,
+          "playbook_counts": {
+            "PURSUIT_EXPLOIT": 3031,
+            "BLITZ_SPEARHEAD": 2615,
+            "CANNAE_FLANK": 1980,
+            "DUNKIRK_EVACUATE": 1595,
+            "AZINCOURT_HOLD": 1210,
+            "CRECY_AMBUSH": 369
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 22,
+              "sum_pnl": -2.433,
+              "avg_pnl": -0.111,
+              "win_pct": 40.9
+            },
+            "L5_BAIT": {
+              "n": 13,
+              "sum_pnl": -2.35,
+              "avg_pnl": -0.181,
+              "win_pct": 46.2
+            },
+            "FLANK_HEDGE": {
+              "n": 1,
+              "sum_pnl": -0.935,
+              "avg_pnl": -0.935,
+              "win_pct": 0.0
+            },
+            "FLANK_TRAP": {
+              "n": 10,
+              "sum_pnl": -0.69,
+              "avg_pnl": -0.069,
+              "win_pct": 50.0
+            },
+            "SPEARHEAD": {
+              "n": 6,
+              "sum_pnl": -0.678,
+              "avg_pnl": -0.113,
+              "win_pct": 33.3
+            },
+            "BLITZ_PYRAMID_L5": {
+              "n": 1,
+              "sum_pnl": -0.007,
+              "avg_pnl": -0.007,
+              "win_pct": 0.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 14,
+              "sum_pnl": 0.007,
+              "avg_pnl": 0.0,
+              "win_pct": 64.3
+            },
+            "BLITZ_TREND_CLEAN": {
+              "n": 1,
+              "sum_pnl": 0.319,
+              "avg_pnl": 0.319,
+              "win_pct": 100.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 1,
+              "sum_pnl": 0.439,
+              "avg_pnl": 0.439,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": 0.545,
+              "avg_pnl": 0.272,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 6,
+              "sum_pnl": 1.308,
+              "avg_pnl": 0.218,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 6,
+              "sum_pnl": 4.553,
+              "avg_pnl": 0.759,
+              "win_pct": 83.3
+            },
+            "BLITZ_RAID_L1": {
+              "n": 19,
+              "sum_pnl": 8.772,
+              "avg_pnl": 0.462,
+              "win_pct": 68.4
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 20,
+              "sum_pnl": -22.664,
+              "avg_pnl": -1.133,
+              "win_pct": 0.0,
+              "avg_hold_s": 351.2
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 3,
+              "sum_pnl": -3.411,
+              "avg_pnl": -1.137,
+              "win_pct": 0.0,
+              "avg_hold_s": 602.7
+            },
+            "EOD_CLOSE": {
+              "n": 2,
+              "sum_pnl": -0.755,
+              "avg_pnl": -0.378,
+              "win_pct": 50.0,
+              "avg_hold_s": 352.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 4,
+              "sum_pnl": -0.287,
+              "avg_pnl": -0.072,
+              "win_pct": 25.0,
+              "avg_hold_s": 589.0
+            },
+            "CMD_BAIT_ABORT": {
+              "n": 3,
+              "sum_pnl": 0.432,
+              "avg_pnl": 0.144,
+              "win_pct": 66.7,
+              "avg_hold_s": 646.7
+            },
+            "CMD_BAIT_PULL": {
+              "n": 5,
+              "sum_pnl": 0.676,
+              "avg_pnl": 0.135,
+              "win_pct": 60.0,
+              "avg_hold_s": 554.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 12,
+              "sum_pnl": 1.352,
+              "avg_pnl": 0.113,
+              "win_pct": 58.3,
+              "avg_hold_s": 600.0
+            },
+            "SL_HIT_WIN": {
+              "n": 2,
+              "sum_pnl": 3.32,
+              "avg_pnl": 1.66,
+              "win_pct": 100.0,
+              "avg_hold_s": 90.0
+            },
+            "T0_WAVE_TP": {
+              "n": 13,
+              "sum_pnl": 5.396,
+              "avg_pnl": 0.415,
+              "win_pct": 84.6,
+              "avg_hold_s": 140.6
+            },
+            "BASKET_TRAIL": {
+              "n": 38,
+              "sum_pnl": 24.79,
+              "avg_pnl": 0.652,
+              "win_pct": 73.7,
+              "avg_hold_s": 208.2
+            }
+          },
+          "elapsed_sec": 37.87
+        }
+      ],
+      "elapsed_sec": 76.89
+    },
+    "new_v6": {
+      "generated_utc": "2026-12-18T17:19:29.537226+00:00",
+      "total_pnl": -17.911,
+      "positive_windows": "3/6",
+      "worst_window_dd": 27.738,
+      "mean_win_rate": 52.4,
+      "mean_rr_ratio": 0.86,
+      "exit_totals": {
+        "BASKET_TRAIL": {
+          "n": 257,
+          "sum_pnl": 131.87,
+          "avg_pnl": 0.513
+        },
+        "CMD_BAIT_FILL_CUT": {
+          "n": 2,
+          "sum_pnl": -2.46,
+          "avg_pnl": -1.228
+        },
+        "CMD_BAIT_RECENTER": {
+          "n": 4,
+          "sum_pnl": 0.56,
+          "avg_pnl": 0.14
+        },
+        "CMD_FLANK_PRUNE": {
+          "n": 22,
+          "sum_pnl": -27.15,
+          "avg_pnl": -1.234
+        },
+        "CMD_HARD_COUNTER_CUT": {
+          "n": 144,
+          "sum_pnl": -208.8,
+          "avg_pnl": -1.45
+        },
+        "CMD_HARVEST_WING": {
+          "n": 2,
+          "sum_pnl": 2.03,
+          "avg_pnl": 1.014
+        },
+        "CMD_L5_BAIT": {
+          "n": 1,
+          "sum_pnl": -3.45,
+          "avg_pnl": -3.451
+        },
+        "CMD_MIN_LOSS_EXIT": {
+          "n": 11,
+          "sum_pnl": -0.19,
+          "avg_pnl": -0.017
+        },
+        "CMD_PAIR_RESCUE": {
+          "n": 31,
+          "sum_pnl": 4.89,
+          "avg_pnl": 0.158
+        },
+        "EOD_CLOSE": {
+          "n": 5,
+          "sum_pnl": -1.78,
+          "avg_pnl": -0.357
+        },
+        "SL_HIT_LOSS": {
+          "n": 1,
+          "sum_pnl": -0.44,
+          "avg_pnl": -0.443
+        },
+        "SL_HIT_WIN": {
+          "n": 10,
+          "sum_pnl": 3.18,
+          "avg_pnl": 0.318
+        },
+        "T0_WAVE_TP": {
+          "n": 123,
+          "sum_pnl": 87.75,
+          "avg_pnl": 0.713
+        }
+      },
+      "windows": [
+        {
+          "label": "H1_MEGA_VOL",
+          "source": "binance",
+          "day": "2026-12-05",
+          "span": "12-05 10:00 -> 12-05 15:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            40836.3,
+            44922.6
+          ],
+          "btc_move_usd": -2106.0,
+          "n_1s_oos": 21600,
+          "pnl": -4.527,
+          "max_dd": 18.208,
+          "risk_adj_pnl": -0.249,
+          "trades": 127,
+          "closed_n": 127,
+          "win_rate": 51.2,
+          "avg_win": 1.285,
+          "avg_loss": -1.399,
+          "rr_ratio": 0.92,
+          "worst_trade": -3.378,
+          "hard_cuts": 34,
+          "pb_switches": 879,
+          "avg_hold_win_s": 98.4,
+          "avg_hold_loss_s": 79.4,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 4724,
+            "AZINCOURT_HOLD": 3932,
+            "PURSUIT_EXPLOIT": 669,
+            "CANNAE_FLANK": 573,
+            "DUNKIRK_EVACUATE": 538,
+            "CRECY_AMBUSH": 364
+          },
+          "entry_breakdown": {
+            "BLITZ_RAID_L1": {
+              "n": 76,
+              "sum_pnl": -5.629,
+              "avg_pnl": -0.074,
+              "win_pct": 59.2
+            },
+            "PRESSURE_TRAP": {
+              "n": 17,
+              "sum_pnl": -3.549,
+              "avg_pnl": -0.209,
+              "win_pct": 17.6
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 8,
+              "sum_pnl": -2.732,
+              "avg_pnl": -0.341,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 1,
+              "sum_pnl": -0.8,
+              "avg_pnl": -0.8,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 4,
+              "sum_pnl": 2.687,
+              "avg_pnl": 0.672,
+              "win_pct": 75.0
+            },
+            "SPEARHEAD": {
+              "n": 21,
+              "sum_pnl": 6.822,
+              "avg_pnl": 0.325,
+              "win_pct": 66.7
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 34,
+              "sum_pnl": -72.83,
+              "avg_pnl": -2.142,
+              "win_pct": 0.0,
+              "avg_hold_s": 104.3
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 1,
+              "sum_pnl": -1.96,
+              "avg_pnl": -1.96,
+              "win_pct": 0.0,
+              "avg_hold_s": 618.0
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": 0.276,
+              "avg_pnl": 0.276,
+              "win_pct": 100.0,
+              "avg_hold_s": 123.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 5,
+              "sum_pnl": 1.156,
+              "avg_pnl": 0.231,
+              "win_pct": 60.0,
+              "avg_hold_s": 279.6
+            },
+            "SL_HIT_WIN": {
+              "n": 1,
+              "sum_pnl": 2.082,
+              "avg_pnl": 2.082,
+              "win_pct": 100.0,
+              "avg_hold_s": 234.0
+            },
+            "BASKET_TRAIL": {
+              "n": 52,
+              "sum_pnl": 32.517,
+              "avg_pnl": 0.625,
+              "win_pct": 55.8,
+              "avg_hold_s": 46.5
+            },
+            "T0_WAVE_TP": {
+              "n": 33,
+              "sum_pnl": 35.559,
+              "avg_pnl": 1.078,
+              "win_pct": 93.9,
+              "avg_hold_s": 90.4
+            }
+          },
+          "elapsed_sec": 36.62
+        },
+        {
+          "label": "H2_TREND_UP",
+          "source": "binance",
+          "day": "2026-12-09",
+          "span": "12-09 10:00 -> 12-09 15:59 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            48129.3,
+            50861.9
+          ],
+          "btc_move_usd": 2402.7,
+          "n_1s_oos": 21600,
+          "pnl": 10.677,
+          "max_dd": 10.524,
+          "risk_adj_pnl": 1.015,
+          "trades": 103,
+          "closed_n": 103,
+          "win_rate": 53.4,
+          "avg_win": 0.904,
+          "avg_loss": -0.825,
+          "rr_ratio": 1.1,
+          "worst_trade": -2.812,
+          "hard_cuts": 16,
+          "pb_switches": 886,
+          "avg_hold_win_s": 181.7,
+          "avg_hold_loss_s": 161.4,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 3437,
+            "AZINCOURT_HOLD": 2441,
+            "PURSUIT_EXPLOIT": 1994,
+            "DUNKIRK_EVACUATE": 1570,
+            "CANNAE_FLANK": 1192,
+            "CRECY_AMBUSH": 166
+          },
+          "entry_breakdown": {
+            "BLITZ_RAID_L1": {
+              "n": 16,
+              "sum_pnl": -2.879,
+              "avg_pnl": -0.18,
+              "win_pct": 50.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 3,
+              "sum_pnl": -2.499,
+              "avg_pnl": -0.833,
+              "win_pct": 33.3
+            },
+            "AMBUSH_TRAP": {
+              "n": 14,
+              "sum_pnl": -2.468,
+              "avg_pnl": -0.176,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 4,
+              "sum_pnl": -0.798,
+              "avg_pnl": -0.2,
+              "win_pct": 50.0
+            },
+            "L5_BAIT": {
+              "n": 5,
+              "sum_pnl": -0.27,
+              "avg_pnl": -0.054,
+              "win_pct": 40.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.178,
+              "avg_pnl": -0.178,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 1,
+              "sum_pnl": -0.111,
+              "avg_pnl": -0.111,
+              "win_pct": 0.0
+            },
+            "FLANK_TRAP": {
+              "n": 3,
+              "sum_pnl": -0.095,
+              "avg_pnl": -0.032,
+              "win_pct": 33.3
+            },
+            "PRESSURE_TRAP": {
+              "n": 25,
+              "sum_pnl": 0.648,
+              "avg_pnl": 0.026,
+              "win_pct": 48.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 10,
+              "sum_pnl": 1.293,
+              "avg_pnl": 0.129,
+              "win_pct": 60.0
+            },
+            "FLANK_HEDGE": {
+              "n": 2,
+              "sum_pnl": 1.627,
+              "avg_pnl": 0.813,
+              "win_pct": 100.0
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": 2.413,
+              "avg_pnl": 2.413,
+              "win_pct": 100.0
+            },
+            "SPEARHEAD": {
+              "n": 18,
+              "sum_pnl": 13.452,
+              "avg_pnl": 0.747,
+              "win_pct": 72.2
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 16,
+              "sum_pnl": -26.344,
+              "avg_pnl": -1.646,
+              "win_pct": 0.0,
+              "avg_hold_s": 253.1
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 5,
+              "sum_pnl": -5.663,
+              "avg_pnl": -1.133,
+              "win_pct": 0.0,
+              "avg_hold_s": 450.0
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": -0.519,
+              "avg_pnl": -0.519,
+              "win_pct": 0.0,
+              "avg_hold_s": 39.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 2,
+              "sum_pnl": -0.029,
+              "avg_pnl": -0.014,
+              "win_pct": 50.0,
+              "avg_hold_s": 338.0
+            },
+            "SL_HIT_WIN": {
+              "n": 1,
+              "sum_pnl": 0.129,
+              "avg_pnl": 0.129,
+              "win_pct": 100.0,
+              "avg_hold_s": 544.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 4,
+              "sum_pnl": 0.459,
+              "avg_pnl": 0.115,
+              "win_pct": 50.0,
+              "avg_hold_s": 313.0
+            },
+            "T0_WAVE_TP": {
+              "n": 18,
+              "sum_pnl": 10.875,
+              "avg_pnl": 0.604,
+              "win_pct": 83.3,
+              "avg_hold_s": 135.3
+            },
+            "BASKET_TRAIL": {
+              "n": 56,
+              "sum_pnl": 31.226,
+              "avg_pnl": 0.558,
+              "win_pct": 64.3,
+              "avg_hold_s": 116.0
+            }
+          },
+          "elapsed_sec": 36.97
+        },
+        {
+          "label": "H3_TREND_DOWN",
+          "source": "binance",
+          "day": "2026-12-10",
+          "span": "12-10 12:30 -> 12-10 18:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            47160.3,
+            48759.4
+          ],
+          "btc_move_usd": -640.3,
+          "n_1s_oos": 21600,
+          "pnl": -26.394,
+          "max_dd": 27.738,
+          "risk_adj_pnl": -0.952,
+          "trades": 104,
+          "closed_n": 104,
+          "win_rate": 47.1,
+          "avg_win": 0.677,
+          "avg_loss": -1.044,
+          "rr_ratio": 0.65,
+          "worst_trade": -3.451,
+          "hard_cuts": 37,
+          "pb_switches": 881,
+          "avg_hold_win_s": 156.6,
+          "avg_hold_loss_s": 145.4,
+          "playbook_counts": {
+            "AZINCOURT_HOLD": 3724,
+            "BLITZ_SPEARHEAD": 3128,
+            "PURSUIT_EXPLOIT": 1721,
+            "DUNKIRK_EVACUATE": 1421,
+            "CANNAE_FLANK": 589,
+            "CRECY_AMBUSH": 217
+          },
+          "entry_breakdown": {
+            "L5_BAIT": {
+              "n": 17,
+              "sum_pnl": -7.951,
+              "avg_pnl": -0.468,
+              "win_pct": 41.2
+            },
+            "SPEARHEAD": {
+              "n": 24,
+              "sum_pnl": -7.458,
+              "avg_pnl": -0.311,
+              "win_pct": 41.7
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 12,
+              "sum_pnl": -3.932,
+              "avg_pnl": -0.328,
+              "win_pct": 41.7
+            },
+            "SELL_LIMIT": {
+              "n": 1,
+              "sum_pnl": -3.451,
+              "avg_pnl": -3.451,
+              "win_pct": 0.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 19,
+              "sum_pnl": -1.911,
+              "avg_pnl": -0.101,
+              "win_pct": 52.6
+            },
+            "PRESSURE_TRAP": {
+              "n": 14,
+              "sum_pnl": -1.606,
+              "avg_pnl": -0.115,
+              "win_pct": 42.9
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 1,
+              "sum_pnl": -1.57,
+              "avg_pnl": -1.57,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": 0.07,
+              "avg_pnl": 0.07,
+              "win_pct": 100.0
+            },
+            "STRIKE_WAVE_W3": {
+              "n": 1,
+              "sum_pnl": 0.193,
+              "avg_pnl": 0.193,
+              "win_pct": 100.0
+            },
+            "FLANK_HEDGE": {
+              "n": 3,
+              "sum_pnl": 0.897,
+              "avg_pnl": 0.299,
+              "win_pct": 66.7
+            },
+            "FLANK_TRAP": {
+              "n": 1,
+              "sum_pnl": 1.145,
+              "avg_pnl": 1.145,
+              "win_pct": 100.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 10,
+              "sum_pnl": 1.315,
+              "avg_pnl": 0.132,
+              "win_pct": 60.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 37,
+              "sum_pnl": -42.577,
+              "avg_pnl": -1.151,
+              "win_pct": 2.7,
+              "avg_hold_s": 165.9
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 4,
+              "sum_pnl": -5.49,
+              "avg_pnl": -1.372,
+              "win_pct": 0.0,
+              "avg_hold_s": 299.0
+            },
+            "CMD_L5_BAIT": {
+              "n": 1,
+              "sum_pnl": -3.451,
+              "avg_pnl": -3.451,
+              "win_pct": 0.0,
+              "avg_hold_s": 2.0
+            },
+            "CMD_BAIT_FILL_CUT": {
+              "n": 1,
+              "sum_pnl": -1.748,
+              "avg_pnl": -1.748,
+              "win_pct": 0.0,
+              "avg_hold_s": 2.0
+            },
+            "SL_HIT_LOSS": {
+              "n": 1,
+              "sum_pnl": -0.443,
+              "avg_pnl": -0.443,
+              "win_pct": 0.0,
+              "avg_hold_s": 4.0
+            },
+            "SL_HIT_WIN": {
+              "n": 5,
+              "sum_pnl": 0.595,
+              "avg_pnl": 0.119,
+              "win_pct": 100.0,
+              "avg_hold_s": 214.8
+            },
+            "CMD_HARVEST_WING": {
+              "n": 1,
+              "sum_pnl": 0.941,
+              "avg_pnl": 0.941,
+              "win_pct": 100.0,
+              "avg_hold_s": 612.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 6,
+              "sum_pnl": 1.14,
+              "avg_pnl": 0.19,
+              "win_pct": 50.0,
+              "avg_hold_s": 261.7
+            },
+            "BASKET_TRAIL": {
+              "n": 27,
+              "sum_pnl": 11.171,
+              "avg_pnl": 0.414,
+              "win_pct": 66.7,
+              "avg_hold_s": 71.4
+            },
+            "T0_WAVE_TP": {
+              "n": 21,
+              "sum_pnl": 15.603,
+              "avg_pnl": 0.743,
+              "win_pct": 100.0,
+              "avg_hold_s": 149.6
+            }
+          },
+          "elapsed_sec": 36.64
+        },
+        {
+          "label": "H4_CHOP_RANGE",
+          "source": "binance",
+          "day": "2026-12-11",
+          "span": "12-11 12:30 -> 12-11 18:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            45642.2,
+            47039.8
+          ],
+          "btc_move_usd": 10.1,
+          "n_1s_oos": 21600,
+          "pnl": 6.008,
+          "max_dd": 9.052,
+          "risk_adj_pnl": 0.664,
+          "trades": 124,
+          "closed_n": 124,
+          "win_rate": 54.8,
+          "avg_win": 0.749,
+          "avg_loss": -0.812,
+          "rr_ratio": 0.92,
+          "worst_trade": -1.972,
+          "hard_cuts": 26,
+          "pb_switches": 962,
+          "avg_hold_win_s": 158.1,
+          "avg_hold_loss_s": 166.5,
+          "playbook_counts": {
+            "BLITZ_SPEARHEAD": 3592,
+            "PURSUIT_EXPLOIT": 2462,
+            "AZINCOURT_HOLD": 1890,
+            "DUNKIRK_EVACUATE": 1849,
+            "CANNAE_FLANK": 787,
+            "CRECY_AMBUSH": 220
+          },
+          "entry_breakdown": {
+            "PRESSURE_TRAP": {
+              "n": 32,
+              "sum_pnl": -6.868,
+              "avg_pnl": -0.215,
+              "win_pct": 34.4
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": -2.057,
+              "avg_pnl": -1.029,
+              "win_pct": 0.0
+            },
+            "FLANK_TRAP": {
+              "n": 3,
+              "sum_pnl": -1.352,
+              "avg_pnl": -0.451,
+              "win_pct": 33.3
+            },
+            "FLANK_HEDGE": {
+              "n": 3,
+              "sum_pnl": -1.288,
+              "avg_pnl": -0.429,
+              "win_pct": 33.3
+            },
+            "AMBUSH_TRAP": {
+              "n": 13,
+              "sum_pnl": -0.715,
+              "avg_pnl": -0.055,
+              "win_pct": 61.5
+            },
+            "L5_BAIT": {
+              "n": 8,
+              "sum_pnl": 0.759,
+              "avg_pnl": 0.095,
+              "win_pct": 62.5
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 14,
+              "sum_pnl": 0.84,
+              "avg_pnl": 0.06,
+              "win_pct": 64.3
+            },
+            "STRIKE_WAVE_W3": {
+              "n": 2,
+              "sum_pnl": 1.159,
+              "avg_pnl": 0.579,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 5,
+              "sum_pnl": 2.269,
+              "avg_pnl": 0.454,
+              "win_pct": 60.0
+            },
+            "SPEARHEAD": {
+              "n": 10,
+              "sum_pnl": 3.164,
+              "avg_pnl": 0.316,
+              "win_pct": 70.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 32,
+              "sum_pnl": 9.541,
+              "avg_pnl": 0.298,
+              "win_pct": 65.6
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 26,
+              "sum_pnl": -31.561,
+              "avg_pnl": -1.214,
+              "win_pct": 0.0,
+              "avg_hold_s": 234.6
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 4,
+              "sum_pnl": -4.871,
+              "avg_pnl": -1.218,
+              "win_pct": 0.0,
+              "avg_hold_s": 408.0
+            },
+            "EOD_CLOSE": {
+              "n": 2,
+              "sum_pnl": -1.499,
+              "avg_pnl": -0.749,
+              "win_pct": 0.0,
+              "avg_hold_s": 208.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 2,
+              "sum_pnl": -0.043,
+              "avg_pnl": -0.022,
+              "win_pct": 50.0,
+              "avg_hold_s": 317.0
+            },
+            "SL_HIT_WIN": {
+              "n": 3,
+              "sum_pnl": 0.374,
+              "avg_pnl": 0.125,
+              "win_pct": 100.0,
+              "avg_hold_s": 114.7
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 5,
+              "sum_pnl": 0.615,
+              "avg_pnl": 0.123,
+              "win_pct": 60.0,
+              "avg_hold_s": 243.2
+            },
+            "T0_WAVE_TP": {
+              "n": 28,
+              "sum_pnl": 15.002,
+              "avg_pnl": 0.536,
+              "win_pct": 82.1,
+              "avg_hold_s": 78.1
+            },
+            "BASKET_TRAIL": {
+              "n": 54,
+              "sum_pnl": 27.433,
+              "avg_pnl": 0.508,
+              "win_pct": 70.4,
+              "avg_hold_s": 139.7
+            }
+          },
+          "elapsed_sec": 35.7
+        },
+        {
+          "label": "H5_QUIET_WKND",
+          "source": "binance",
+          "day": "2026-12-12",
+          "span": "12-12 12:30 -> 12-12 18:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            47533.1,
+            48261.6
+          ],
+          "btc_move_usd": -10.3,
+          "n_1s_oos": 21600,
+          "pnl": -4.98,
+          "max_dd": 8.515,
+          "risk_adj_pnl": -0.585,
+          "trades": 59,
+          "closed_n": 59,
+          "win_rate": 52.5,
+          "avg_win": 0.523,
+          "avg_loss": -0.74,
+          "rr_ratio": 0.71,
+          "worst_trade": -1.972,
+          "hard_cuts": 12,
+          "pb_switches": 588,
+          "avg_hold_win_s": 486.9,
+          "avg_hold_loss_s": 544.8,
+          "playbook_counts": {
+            "DUNKIRK_EVACUATE": 4725,
+            "PURSUIT_EXPLOIT": 2853,
+            "AZINCOURT_HOLD": 1086,
+            "BLITZ_SPEARHEAD": 1042,
+            "CANNAE_FLANK": 1029,
+            "CRECY_AMBUSH": 65
+          },
+          "entry_breakdown": {
+            "L5_BAIT": {
+              "n": 11,
+              "sum_pnl": -5.39,
+              "avg_pnl": -0.49,
+              "win_pct": 27.3
+            },
+            "FLANK_HEDGE": {
+              "n": 1,
+              "sum_pnl": -1.972,
+              "avg_pnl": -1.972,
+              "win_pct": 0.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 7,
+              "sum_pnl": -1.644,
+              "avg_pnl": -0.235,
+              "win_pct": 42.9
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 2,
+              "sum_pnl": -1.035,
+              "avg_pnl": -0.517,
+              "win_pct": 0.0
+            },
+            "PRESSURE_TRAP": {
+              "n": 19,
+              "sum_pnl": -0.897,
+              "avg_pnl": -0.047,
+              "win_pct": 52.6
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.073,
+              "avg_pnl": -0.073,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 1,
+              "sum_pnl": 0.32,
+              "avg_pnl": 0.32,
+              "win_pct": 100.0
+            },
+            "FLANK_TRAP": {
+              "n": 1,
+              "sum_pnl": 0.596,
+              "avg_pnl": 0.596,
+              "win_pct": 100.0
+            },
+            "SLOW_TREND_PB_L1": {
+              "n": 1,
+              "sum_pnl": 0.918,
+              "avg_pnl": 0.918,
+              "win_pct": 100.0
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 4,
+              "sum_pnl": 1.053,
+              "avg_pnl": 0.263,
+              "win_pct": 75.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 6,
+              "sum_pnl": 1.112,
+              "avg_pnl": 0.185,
+              "win_pct": 83.3
+            },
+            "SPEARHEAD": {
+              "n": 5,
+              "sum_pnl": 2.497,
+              "avg_pnl": 0.499,
+              "win_pct": 80.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 12,
+              "sum_pnl": -12.718,
+              "avg_pnl": -1.06,
+              "win_pct": 0.0,
+              "avg_hold_s": 554.5
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 4,
+              "sum_pnl": -4.549,
+              "avg_pnl": -1.137,
+              "win_pct": 0.0,
+              "avg_hold_s": 1213.5
+            },
+            "EOD_CLOSE": {
+              "n": 1,
+              "sum_pnl": -0.041,
+              "avg_pnl": -0.041,
+              "win_pct": 0.0,
+              "avg_hold_s": 663.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 3,
+              "sum_pnl": 0.199,
+              "avg_pnl": 0.066,
+              "win_pct": 66.7,
+              "avg_hold_s": 647.3
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 2,
+              "sum_pnl": 0.233,
+              "avg_pnl": 0.116,
+              "win_pct": 50.0,
+              "avg_hold_s": 1636.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 5,
+              "sum_pnl": 0.609,
+              "avg_pnl": 0.122,
+              "win_pct": 60.0,
+              "avg_hold_s": 601.2
+            },
+            "T0_WAVE_TP": {
+              "n": 6,
+              "sum_pnl": 2.812,
+              "avg_pnl": 0.469,
+              "win_pct": 100.0,
+              "avg_hold_s": 530.0
+            },
+            "BASKET_TRAIL": {
+              "n": 26,
+              "sum_pnl": 8.94,
+              "avg_pnl": 0.344,
+              "win_pct": 73.1,
+              "avg_hold_s": 260.6
+            }
+          },
+          "elapsed_sec": 36.99
+        },
+        {
+          "label": "H6_BEAR_DAY",
+          "source": "binance",
+          "day": "2026-12-14",
+          "span": "12-14 17:30 -> 12-14 23:29 UTC",
+          "real_engines": true,
+          "btc_range_usd": [
+            45055.2,
+            46876.9
+          ],
+          "btc_move_usd": -1016.5,
+          "n_1s_oos": 21600,
+          "pnl": 1.305,
+          "max_dd": 10.171,
+          "risk_adj_pnl": 0.128,
+          "trades": 96,
+          "closed_n": 96,
+          "win_rate": 55.2,
+          "avg_win": 0.67,
+          "avg_loss": -0.77,
+          "rr_ratio": 0.87,
+          "worst_trade": -2.325,
+          "hard_cuts": 19,
+          "pb_switches": 786,
+          "avg_hold_win_s": 306.8,
+          "avg_hold_loss_s": 288.7,
+          "playbook_counts": {
+            "DUNKIRK_EVACUATE": 3057,
+            "PURSUIT_EXPLOIT": 3000,
+            "BLITZ_SPEARHEAD": 2406,
+            "CANNAE_FLANK": 1222,
+            "AZINCOURT_HOLD": 873,
+            "CRECY_AMBUSH": 242
+          },
+          "entry_breakdown": {
+            "FLANK_HEDGE": {
+              "n": 1,
+              "sum_pnl": -2.325,
+              "avg_pnl": -2.325,
+              "win_pct": 0.0
+            },
+            "PRESSURE_TRAP": {
+              "n": 23,
+              "sum_pnl": -1.108,
+              "avg_pnl": -0.048,
+              "win_pct": 47.8
+            },
+            "BLITZ_PYRAMID_L3": {
+              "n": 7,
+              "sum_pnl": -0.836,
+              "avg_pnl": -0.119,
+              "win_pct": 42.9
+            },
+            "BLITZ_PYRAMID_L2": {
+              "n": 7,
+              "sum_pnl": -0.744,
+              "avg_pnl": -0.106,
+              "win_pct": 57.1
+            },
+            "SELL_LIMIT": {
+              "n": 1,
+              "sum_pnl": -0.707,
+              "avg_pnl": -0.707,
+              "win_pct": 0.0
+            },
+            "SPEARHEAD": {
+              "n": 8,
+              "sum_pnl": -0.271,
+              "avg_pnl": -0.034,
+              "win_pct": 50.0
+            },
+            "BLITZ_PYRAMID_L4": {
+              "n": 2,
+              "sum_pnl": -0.258,
+              "avg_pnl": -0.129,
+              "win_pct": 50.0
+            },
+            "STRIKE_WAVE_W4": {
+              "n": 1,
+              "sum_pnl": -0.153,
+              "avg_pnl": -0.153,
+              "win_pct": 0.0
+            },
+            "BLITZ_PYRAMID_L5": {
+              "n": 1,
+              "sum_pnl": -0.007,
+              "avg_pnl": -0.007,
+              "win_pct": 0.0
+            },
+            "STRIKE_WAVE_W3": {
+              "n": 1,
+              "sum_pnl": 0.044,
+              "avg_pnl": 0.044,
+              "win_pct": 100.0
+            },
+            "STRIKE_WAVE_W2": {
+              "n": 2,
+              "sum_pnl": 0.101,
+              "avg_pnl": 0.051,
+              "win_pct": 50.0
+            },
+            "BLITZ_TREND_CLEAN": {
+              "n": 2,
+              "sum_pnl": 0.406,
+              "avg_pnl": 0.203,
+              "win_pct": 100.0
+            },
+            "FLANK_TRAP": {
+              "n": 6,
+              "sum_pnl": 0.753,
+              "avg_pnl": 0.126,
+              "win_pct": 50.0
+            },
+            "L5_BAIT": {
+              "n": 10,
+              "sum_pnl": 1.519,
+              "avg_pnl": 0.152,
+              "win_pct": 50.0
+            },
+            "AMBUSH_TRAP": {
+              "n": 8,
+              "sum_pnl": 1.962,
+              "avg_pnl": 0.245,
+              "win_pct": 75.0
+            },
+            "BLITZ_RAID_L1": {
+              "n": 16,
+              "sum_pnl": 4.023,
+              "avg_pnl": 0.251,
+              "win_pct": 75.0
+            }
+          },
+          "exit_breakdown": {
+            "CMD_HARD_COUNTER_CUT": {
+              "n": 19,
+              "sum_pnl": -22.766,
+              "avg_pnl": -1.198,
+              "win_pct": 0.0,
+              "avg_hold_s": 364.9
+            },
+            "CMD_FLANK_PRUNE": {
+              "n": 4,
+              "sum_pnl": -4.614,
+              "avg_pnl": -1.153,
+              "win_pct": 0.0,
+              "avg_hold_s": 358.0
+            },
+            "CMD_BAIT_FILL_CUT": {
+              "n": 1,
+              "sum_pnl": -0.707,
+              "avg_pnl": -0.707,
+              "win_pct": 0.0,
+              "avg_hold_s": 2.0
+            },
+            "CMD_MIN_LOSS_EXIT": {
+              "n": 4,
+              "sum_pnl": -0.317,
+              "avg_pnl": -0.079,
+              "win_pct": 25.0,
+              "avg_hold_s": 660.0
+            },
+            "CMD_BAIT_RECENTER": {
+              "n": 2,
+              "sum_pnl": 0.326,
+              "avg_pnl": 0.163,
+              "win_pct": 50.0,
+              "avg_hold_s": 901.0
+            },
+            "CMD_PAIR_RESCUE": {
+              "n": 6,
+              "sum_pnl": 0.909,
+              "avg_pnl": 0.151,
+              "win_pct": 50.0,
+              "avg_hold_s": 864.0
+            },
+            "CMD_HARVEST_WING": {
+              "n": 1,
+              "sum_pnl": 1.086,
+              "avg_pnl": 1.086,
+              "win_pct": 100.0,
+              "avg_hold_s": 214.0
+            },
+            "T0_WAVE_TP": {
+              "n": 17,
+              "sum_pnl": 7.897,
+              "avg_pnl": 0.465,
+              "win_pct": 94.1,
+              "avg_hold_s": 140.4
+            },
+            "BASKET_TRAIL": {
+              "n": 42,
+              "sum_pnl": 20.586,
+              "avg_pnl": 0.49,
+              "win_pct": 73.8,
+              "avg_hold_s": 192.3
+            }
+          },
+          "elapsed_sec": 36.9
+        }
+      ],
+      "elapsed_sec": 73.97
+    }
+  }
+}

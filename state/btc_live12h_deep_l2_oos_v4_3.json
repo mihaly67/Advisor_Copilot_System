@@ -1,0 +1,108 @@
+{
+  "results": [
+    {
+      "label": "1_0736_1136",
+      "exit_mode": "flat90",
+      "pnl": 5.53,
+      "max_dd": 2.92,
+      "wr": 60.9,
+      "avg_w": 0.72,
+      "avg_l": -0.56,
+      "rr": 1.29,
+      "worst": -1.47,
+      "trades": 23,
+      "hard_cuts": 4
+    },
+    {
+      "label": "2_1136_1536",
+      "exit_mode": "flat90",
+      "pnl": -3.5,
+      "max_dd": 9.8,
+      "wr": 54.8,
+      "avg_w": 0.6,
+      "avg_l": -0.76,
+      "rr": 0.78,
+      "worst": -2.51,
+      "trades": 73,
+      "hard_cuts": 15
+    },
+    {
+      "label": "3_1536_NOW",
+      "exit_mode": "flat90",
+      "pnl": -8.87,
+      "max_dd": 12.94,
+      "wr": 55.8,
+      "avg_w": 0.75,
+      "avg_l": -1.13,
+      "rr": 0.66,
+      "worst": -2.37,
+      "trades": 86,
+      "hard_cuts": 27
+    },
+    {
+      "label": "FULL_12H",
+      "exit_mode": "flat90",
+      "pnl": -12.11,
+      "max_dd": 23.28,
+      "wr": 57.8,
+      "avg_w": 0.58,
+      "avg_l": -0.92,
+      "rr": 0.63,
+      "worst": -2.51,
+      "trades": 187,
+      "hard_cuts": 45
+    },
+    {
+      "label": "1_0736_1136",
+      "exit_mode": "runner_trail",
+      "pnl": 1.07,
+      "max_dd": 3.69,
+      "wr": 56.5,
+      "avg_w": 0.6,
+      "avg_l": -0.67,
+      "rr": 0.89,
+      "worst": -1.47,
+      "trades": 23,
+      "hard_cuts": 5
+    },
+    {
+      "label": "2_1136_1536",
+      "exit_mode": "runner_trail",
+      "pnl": -3.96,
+      "max_dd": 9.65,
+      "wr": 54.9,
+      "avg_w": 0.58,
+      "avg_l": -0.82,
+      "rr": 0.7,
+      "worst": -2.51,
+      "trades": 71,
+      "hard_cuts": 14
+    },
+    {
+      "label": "3_1536_NOW",
+      "exit_mode": "runner_trail",
+      "pnl": -0.05,
+      "max_dd": 8.44,
+      "wr": 56.1,
+      "avg_w": 0.8,
+      "avg_l": -0.99,
+      "rr": 0.81,
+      "worst": -2.33,
+      "trades": 82,
+      "hard_cuts": 24
+    },
+    {
+      "label": "FULL_12H",
+      "exit_mode": "runner_trail",
+      "pnl": -18.61,
+      "max_dd": 26.05,
+      "wr": 55.3,
+      "avg_w": 0.59,
+      "avg_l": -0.93,
+      "rr": 0.63,
+      "worst": -2.51,
+      "trades": 190,
+      "hard_cuts": 48
+    }
+  ]
+}

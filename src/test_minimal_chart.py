@@ -7,8 +7,8 @@ os.environ["QTWEBENGINE_DISABLE_GPU"] = "1"
 os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --disable-software-rasterizer"
 sys.argv += ["--disable-gpu", "--no-sandbox"]
 
-from PyQt5.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
-from PyQt5.QtCore import QTimer
+from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
+from PyQt6.QtCore import QTimer
 from lightweight_charts.widgets import QtChart
 import pandas as pd
 
@@ -111,6 +111,6 @@ if __name__ == '__main__':
     win = TestHUD()
     win.show()
     QTimer.singleShot(15000, app.quit)
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 

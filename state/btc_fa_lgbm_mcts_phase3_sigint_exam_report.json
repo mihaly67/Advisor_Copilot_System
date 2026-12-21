@@ -1,0 +1,897 @@
+{
+  "causality_audit": {
+    "corpus_audit": {
+      "passed": true,
+      "embargo_hist_to_exam_raw_hours": 1680.2,
+      "embargo_live_to_exam_raw_hours": 148.1,
+      "embargo_train_to_exam_live_hours": 314.7,
+      "future_corruption_max_abs_diff": 0.0,
+      "splits": {
+        "hist_train_eps": 12,
+        "live_train_eps": 12,
+        "exam_raw_eps": 6,
+        "exam_live_eps": 6
+      }
+    },
+    "sigint_rows_total": 105325,
+    "sigint_span_hours": 26.63,
+    "sigint_embargo_min": 30,
+    "sigint_future_corruption_max_abs_diff": 0.0,
+    "passed": true
+  },
+  "train_62dim": {
+    "total_samples": 8524,
+    "corpus_hist_samples": 1899,
+    "corpus_live_samples": 1899,
+    "sigint_samples": 4726,
+    "class_dist": [
+      1301,
+      159,
+      800,
+      611,
+      504,
+      423
+    ],
+    "sigint_class_dist": [
+      1965,
+      290,
+      863,
+      383,
+      1008,
+      217
+    ],
+    "corpus_val_acc": 0.5649,
+    "ep_val_acc": 0.6023,
+    "sig_val_acc": 0.6719,
+    "ep_val_macro_f1": 0.476,
+    "top_features": [
+      [
+        "net_pnl_atr",
+        22.3
+      ],
+      [
+        "peak_pnl_atr",
+        20.3
+      ],
+      [
+        "spread_atr",
+        11.5
+      ],
+      [
+        "pilot_pnl_atr",
+        4.6
+      ],
+      [
+        "has_pilot",
+        3.9
+      ]
+    ],
+    "sigint_top_features": [
+      [
+        "net_pnl_atr",
+        29.8
+      ],
+      [
+        "peak_pnl_atr",
+        18.4
+      ],
+      [
+        "pilot_pnl_atr",
+        3.7
+      ],
+      [
+        "spread_atr",
+        3.1
+      ],
+      [
+        "box_pos",
+        2.9
+      ]
+    ],
+    "features": [
+      "box_pos",
+      "box_width_atr",
+      "breakout_atr",
+      "smc_bias_signed",
+      "polars_signed",
+      "chart_state_signed",
+      "zone_imb",
+      "sweep_dir",
+      "tcn_edge",
+      "tcn_noise",
+      "tcn_stale",
+      "mtf_drift_signed",
+      "ind_delta_norm",
+      "ind_pulse_atr",
+      "ind_macd_atr",
+      "ind_mfi_norm",
+      "r_15s_atr",
+      "r_1m_atr",
+      "hmm_surprise",
+      "hmm_kl",
+      "hmm_entropy",
+      "hmm_dq_speed",
+      "hmm_anom",
+      "vel_atr",
+      "spread_atr",
+      "has_pilot",
+      "pilot_dir",
+      "pilot_pnl_atr",
+      "bot_n_norm",
+      "net_dir_imbalance",
+      "net_pnl_atr",
+      "peak_pnl_atr",
+      "same_pends_norm",
+      "ctr_pends_norm",
+      "mh_ret_2h",
+      "mh_ret_4h",
+      "mh_ret_12h",
+      "mh_ret_24h",
+      "mh_ret_72h",
+      "mh_ret_7d",
+      "mh_pos_2h",
+      "mh_pos_4h",
+      "mh_pos_12h",
+      "mh_pos_24h",
+      "mh_pos_7d",
+      "mh_rv_4h",
+      "mh_rv_12h",
+      "mh_rv_7d",
+      "vol_regime_ratio",
+      "vol_macro_weight",
+      "mh_ret_vol_weighted",
+      "mh_pos_vol_weighted",
+      "sig_fresh",
+      "sig_fut_ret_15s_atr",
+      "sig_fut_ret_60s_atr",
+      "sig_fut_ret_300s_atr",
+      "sig_basis_dev_atr",
+      "sig_basis_delta_5s_atr",
+      "sig_obi_5",
+      "sig_wall_skew",
+      "sig_cvd_15s_norm",
+      "sig_global_trend_score"
+    ]
+  },
+  "blind_exams": {
+    "EXAM_RAW_NOV02_12": {
+      "auto_fallback": {
+        "total_pnl": -9.776,
+        "mean_dd": 3.14,
+        "max_dd": 7.7,
+        "win_eps": "0/6",
+        "trades": 48,
+        "l2_mean_ms": 0.075,
+        "l3_mean_ms": 0.266,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 412,
+          "CRECY_AMBUSH": 941,
+          "CANNAE_FLANK": 375,
+          "BLITZ_SPEARHEAD": 1716,
+          "PURSUIT_EXPLOIT": 0,
+          "DUNKIRK_EVACUATE": 1336
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": -0.374,
+            "max_dd": 0.709,
+            "trades": 3
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": -0.4,
+            "max_dd": 0.925,
+            "trades": 4
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": -1.429,
+            "max_dd": 3.382,
+            "trades": 5
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": -0.708,
+            "max_dd": 2.257,
+            "trades": 6
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": -0.888,
+            "max_dd": 3.869,
+            "trades": 15
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -5.977,
+            "max_dd": 7.7,
+            "trades": 15
+          }
+        ]
+      },
+      "auto_fa_lgbm_mcts": {
+        "total_pnl": -6.171,
+        "mean_dd": 2.235,
+        "max_dd": 4.321,
+        "win_eps": "2/6",
+        "trades": 39,
+        "l2_mean_ms": 0.861,
+        "l3_mean_ms": 0.275,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 53,
+          "CRECY_AMBUSH": 661,
+          "CANNAE_FLANK": 1295,
+          "BLITZ_SPEARHEAD": 511,
+          "PURSUIT_EXPLOIT": 448,
+          "DUNKIRK_EVACUATE": 1812
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": -0.201,
+            "max_dd": 0.355,
+            "trades": 2
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": 0.014,
+            "max_dd": 0.797,
+            "trades": 4
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": -1.425,
+            "max_dd": 3.372,
+            "trades": 5
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": -2.341,
+            "max_dd": 3.15,
+            "trades": 10
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": 0.15,
+            "max_dd": 1.418,
+            "trades": 7
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -2.368,
+            "max_dd": 4.321,
+            "trades": 11
+          }
+        ]
+      },
+      "pilot_unassisted": {
+        "total_pnl": -3.322,
+        "mean_dd": 1.597,
+        "max_dd": 2.307,
+        "win_eps": "1/6",
+        "trades": 18,
+        "l2_mean_ms": 0.0,
+        "l3_mean_ms": 0.0,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 0,
+          "CRECY_AMBUSH": 0,
+          "CANNAE_FLANK": 0,
+          "BLITZ_SPEARHEAD": 0,
+          "PURSUIT_EXPLOIT": 0,
+          "DUNKIRK_EVACUATE": 0
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": -0.847,
+            "max_dd": 1.237,
+            "trades": 3
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": -0.842,
+            "max_dd": 1.548,
+            "trades": 3
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": -0.326,
+            "max_dd": 1.023,
+            "trades": 3
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": -1.069,
+            "max_dd": 1.995,
+            "trades": 3
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": 0.651,
+            "max_dd": 1.474,
+            "trades": 3
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -0.889,
+            "max_dd": 2.307,
+            "trades": 3
+          }
+        ]
+      },
+      "wingman_fa_lgbm_mcts": {
+        "total_pnl": -1.818,
+        "mean_dd": 2.007,
+        "max_dd": 2.729,
+        "win_eps": "2/6",
+        "trades": 38,
+        "l2_mean_ms": 0.844,
+        "l3_mean_ms": 0.27,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 18,
+          "CRECY_AMBUSH": 48,
+          "CANNAE_FLANK": 2996,
+          "BLITZ_SPEARHEAD": 291,
+          "PURSUIT_EXPLOIT": 224,
+          "DUNKIRK_EVACUATE": 1203
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": -0.847,
+            "max_dd": 1.237,
+            "trades": 3
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": -0.991,
+            "max_dd": 2.044,
+            "trades": 4
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": -1.682,
+            "max_dd": 2.033,
+            "trades": 5
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": 0.739,
+            "max_dd": 1.79,
+            "trades": 6
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": 2.494,
+            "max_dd": 2.211,
+            "trades": 11
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -1.531,
+            "max_dd": 2.729,
+            "trades": 9
+          }
+        ]
+      }
+    },
+    "EXAM_LIVE_DEC11_13": {
+      "auto_fallback": {
+        "total_pnl": -9.208,
+        "mean_dd": 3.515,
+        "max_dd": 6.192,
+        "win_eps": "2/6",
+        "trades": 50,
+        "l2_mean_ms": 0.072,
+        "l3_mean_ms": 0.257,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 447,
+          "CRECY_AMBUSH": 1104,
+          "CANNAE_FLANK": 52,
+          "BLITZ_SPEARHEAD": 1456,
+          "PURSUIT_EXPLOIT": 8,
+          "DUNKIRK_EVACUATE": 1167
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": 0.441,
+            "max_dd": 1.513,
+            "trades": 7
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": -0.479,
+            "max_dd": 2.569,
+            "trades": 8
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": -4.019,
+            "max_dd": 4.801,
+            "trades": 12
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": 0.483,
+            "max_dd": 3.637,
+            "trades": 8
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": -1.947,
+            "max_dd": 2.378,
+            "trades": 5
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -3.687,
+            "max_dd": 6.192,
+            "trades": 10
+          }
+        ]
+      },
+      "auto_fa_lgbm_mcts": {
+        "total_pnl": 0.972,
+        "mean_dd": 1.773,
+        "max_dd": 3.149,
+        "win_eps": "4/6",
+        "trades": 40,
+        "l2_mean_ms": 0.851,
+        "l3_mean_ms": 0.265,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 43,
+          "CRECY_AMBUSH": 446,
+          "CANNAE_FLANK": 516,
+          "BLITZ_SPEARHEAD": 581,
+          "PURSUIT_EXPLOIT": 1733,
+          "DUNKIRK_EVACUATE": 915
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": 1.214,
+            "max_dd": 0.885,
+            "trades": 5
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": 0.372,
+            "max_dd": 1.327,
+            "trades": 4
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": 0.879,
+            "max_dd": 1.534,
+            "trades": 7
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": 1.442,
+            "max_dd": 1.079,
+            "trades": 5
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": -1.965,
+            "max_dd": 3.149,
+            "trades": 6
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -0.97,
+            "max_dd": 2.667,
+            "trades": 13
+          }
+        ]
+      },
+      "pilot_unassisted": {
+        "total_pnl": 1.56,
+        "mean_dd": 3.202,
+        "max_dd": 6.478,
+        "win_eps": "2/6",
+        "trades": 18,
+        "l2_mean_ms": 0.0,
+        "l3_mean_ms": 0.0,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 0,
+          "CRECY_AMBUSH": 0,
+          "CANNAE_FLANK": 0,
+          "BLITZ_SPEARHEAD": 0,
+          "PURSUIT_EXPLOIT": 0,
+          "DUNKIRK_EVACUATE": 0
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": -0.536,
+            "max_dd": 1.277,
+            "trades": 3
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": -0.566,
+            "max_dd": 4.261,
+            "trades": 3
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": -0.74,
+            "max_dd": 2.204,
+            "trades": 3
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": -1.162,
+            "max_dd": 1.582,
+            "trades": 3
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": 2.134,
+            "max_dd": 6.478,
+            "trades": 3
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": 2.43,
+            "max_dd": 3.408,
+            "trades": 3
+          }
+        ]
+      },
+      "wingman_fa_lgbm_mcts": {
+        "total_pnl": -6.631,
+        "mean_dd": 2.937,
+        "max_dd": 6.184,
+        "win_eps": "1/6",
+        "trades": 43,
+        "l2_mean_ms": 0.841,
+        "l3_mean_ms": 0.266,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 14,
+          "CRECY_AMBUSH": 6,
+          "CANNAE_FLANK": 1241,
+          "BLITZ_SPEARHEAD": 129,
+          "PURSUIT_EXPLOIT": 881,
+          "DUNKIRK_EVACUATE": 1963
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "regime": "BUNKER",
+            "pnl": -0.386,
+            "max_dd": 1.277,
+            "trades": 5
+          },
+          {
+            "id": 1,
+            "regime": "BUNKER",
+            "pnl": -1.222,
+            "max_dd": 3.907,
+            "trades": 8
+          },
+          {
+            "id": 2,
+            "regime": "NORMAL",
+            "pnl": 0.449,
+            "max_dd": 1.512,
+            "trades": 5
+          },
+          {
+            "id": 3,
+            "regime": "NORMAL",
+            "pnl": -0.654,
+            "max_dd": 1.568,
+            "trades": 5
+          },
+          {
+            "id": 4,
+            "regime": "BLOODBATH",
+            "pnl": -3.862,
+            "max_dd": 6.184,
+            "trades": 12
+          },
+          {
+            "id": 5,
+            "regime": "BLOODBATH",
+            "pnl": -0.956,
+            "max_dd": 3.171,
+            "trades": 8
+          }
+        ]
+      }
+    },
+    "EXAM_SIGINT_LIVE_DEC14": {
+      "auto_fallback": {
+        "total_pnl": 1.983,
+        "mean_dd": 4.118,
+        "max_dd": 6.641,
+        "win_eps": "3/6",
+        "trades": 122,
+        "l2_mean_ms": 0.091,
+        "l3_mean_ms": 0.255,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 6101,
+          "CRECY_AMBUSH": 5841,
+          "CANNAE_FLANK": 127,
+          "BLITZ_SPEARHEAD": 1035,
+          "PURSUIT_EXPLOIT": 197,
+          "DUNKIRK_EVACUATE": 2752
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "dur_min": 45.0,
+            "pnl": 1.541,
+            "max_dd": 6.641,
+            "trades": 41
+          },
+          {
+            "id": 1,
+            "dur_min": 45.0,
+            "pnl": -4.628,
+            "max_dd": 4.628,
+            "trades": 15
+          },
+          {
+            "id": 2,
+            "dur_min": 45.0,
+            "pnl": 4.076,
+            "max_dd": 4.585,
+            "trades": 20
+          },
+          {
+            "id": 3,
+            "dur_min": 45.0,
+            "pnl": -0.734,
+            "max_dd": 4.307,
+            "trades": 16
+          },
+          {
+            "id": 4,
+            "dur_min": 45.0,
+            "pnl": -0.3,
+            "max_dd": 2.236,
+            "trades": 14
+          },
+          {
+            "id": 5,
+            "dur_min": 45.0,
+            "pnl": 2.028,
+            "max_dd": 2.311,
+            "trades": 16
+          }
+        ]
+      },
+      "auto_fa_lgbm_mcts": {
+        "total_pnl": 0.462,
+        "mean_dd": 3.495,
+        "max_dd": 7.981,
+        "win_eps": "4/6",
+        "trades": 112,
+        "l2_mean_ms": 1.106,
+        "l3_mean_ms": 0.264,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 98,
+          "CRECY_AMBUSH": 2254,
+          "CANNAE_FLANK": 3705,
+          "BLITZ_SPEARHEAD": 3328,
+          "PURSUIT_EXPLOIT": 913,
+          "DUNKIRK_EVACUATE": 5755
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "dur_min": 45.0,
+            "pnl": -3.22,
+            "max_dd": 7.981,
+            "trades": 34
+          },
+          {
+            "id": 1,
+            "dur_min": 45.0,
+            "pnl": -1.278,
+            "max_dd": 2.819,
+            "trades": 15
+          },
+          {
+            "id": 2,
+            "dur_min": 45.0,
+            "pnl": 0.124,
+            "max_dd": 3.965,
+            "trades": 23
+          },
+          {
+            "id": 3,
+            "dur_min": 45.0,
+            "pnl": 0.339,
+            "max_dd": 2.112,
+            "trades": 9
+          },
+          {
+            "id": 4,
+            "dur_min": 45.0,
+            "pnl": 0.752,
+            "max_dd": 2.48,
+            "trades": 16
+          },
+          {
+            "id": 5,
+            "dur_min": 45.0,
+            "pnl": 3.745,
+            "max_dd": 1.615,
+            "trades": 15
+          }
+        ]
+      },
+      "pilot_unassisted": {
+        "total_pnl": 2.535,
+        "mean_dd": 2.427,
+        "max_dd": 5.664,
+        "win_eps": "4/6",
+        "trades": 12,
+        "l2_mean_ms": 0.0,
+        "l3_mean_ms": 0.0,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 0,
+          "CRECY_AMBUSH": 0,
+          "CANNAE_FLANK": 0,
+          "BLITZ_SPEARHEAD": 0,
+          "PURSUIT_EXPLOIT": 0,
+          "DUNKIRK_EVACUATE": 0
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "dur_min": 45.0,
+            "pnl": 1.944,
+            "max_dd": 1.448,
+            "trades": 2
+          },
+          {
+            "id": 1,
+            "dur_min": 45.0,
+            "pnl": 0.746,
+            "max_dd": 5.664,
+            "trades": 2
+          },
+          {
+            "id": 2,
+            "dur_min": 45.0,
+            "pnl": 0.479,
+            "max_dd": 1.751,
+            "trades": 2
+          },
+          {
+            "id": 3,
+            "dur_min": 45.0,
+            "pnl": -0.204,
+            "max_dd": 1.247,
+            "trades": 2
+          },
+          {
+            "id": 4,
+            "dur_min": 45.0,
+            "pnl": -1.097,
+            "max_dd": 3.082,
+            "trades": 3
+          },
+          {
+            "id": 5,
+            "dur_min": 45.0,
+            "pnl": 0.667,
+            "max_dd": 1.369,
+            "trades": 1
+          }
+        ]
+      },
+      "wingman_fa_lgbm_mcts": {
+        "total_pnl": 2.775,
+        "mean_dd": 3.399,
+        "max_dd": 4.812,
+        "win_eps": "4/6",
+        "trades": 80,
+        "l2_mean_ms": 1.096,
+        "l3_mean_ms": 0.261,
+        "playbook_dist": {
+          "AZINCOURT_HOLD": 239,
+          "CRECY_AMBUSH": 37,
+          "CANNAE_FLANK": 5743,
+          "BLITZ_SPEARHEAD": 1514,
+          "PURSUIT_EXPLOIT": 5324,
+          "DUNKIRK_EVACUATE": 3196
+        },
+        "episodes": [
+          {
+            "id": 0,
+            "dur_min": 45.0,
+            "pnl": 1.761,
+            "max_dd": 4.479,
+            "trades": 18
+          },
+          {
+            "id": 1,
+            "dur_min": 45.0,
+            "pnl": -2.265,
+            "max_dd": 4.312,
+            "trades": 9
+          },
+          {
+            "id": 2,
+            "dur_min": 45.0,
+            "pnl": -0.497,
+            "max_dd": 3.394,
+            "trades": 14
+          },
+          {
+            "id": 3,
+            "dur_min": 45.0,
+            "pnl": 0.28,
+            "max_dd": 1.694,
+            "trades": 10
+          },
+          {
+            "id": 4,
+            "dur_min": 45.0,
+            "pnl": 0.267,
+            "max_dd": 4.812,
+            "trades": 17
+          },
+          {
+            "id": 5,
+            "dur_min": 45.0,
+            "pnl": 3.229,
+            "max_dd": 1.705,
+            "trades": 12
+          }
+        ]
+      }
+    }
+  },
+  "elapsed_sec": 204.38
+}

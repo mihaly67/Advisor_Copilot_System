@@ -1,0 +1,97 @@
+{
+  "schema_version": "1.2",
+  "closed_at_cet": "2026-12-18T17:15:00+01:00",
+  "instrument": "BTCUSD",
+  "account_demo": "53141920",
+  "decision": "CLOSE_SEASON_SAVE_ALL_MEMORIES_CONTINUE_NEXT_SEASON",
+  "handoff_markdown": "/data/LGBM_copilot/state/session_20261218_1715_btcusd_v5_c1_big_corpus_tv_fix_close_handoff.md",
+  "previous_handoff_markdown": "/data/LGBM_copilot/state/session_20261215_1555_btcusd_offensive_deep_l2_4col_dom_sacrifice_handoff.md",
+  "implemented_milestones_20261216_20261218": [
+    "Retrained 30-dim Deep-L2 Pure-TCN (btc_ob_seq_net.pt) on 49h data (96,811 train / 52,179 OOS; 60s AUC 0.4962->0.5653, exhaust prec 0%->25.3%); kept B1 raw Deep-L2 veto ON and nn_ob_use_in_decisions=False per A/B gate (B1 -$15.73/DD $28.89 vs A -$34.20/DD $43.11)",
+    "Built zero-leakage big-corpus retraining & live B1 A/B pipeline (btc_retrain_v5_big_corpus_fa_lgbm_mcts.py) with spawn multiprocessing fix, plus --model flag and isolated experience_path in btc_eval_multiday_oos_arena.py",
+    "Retrained & promoted C1_PURE_CF 62-dim Dual-Head Fa-LGBM Commander (11,798 base + 34,538 SIGINT samples = 7.3x SIGINT growth; FutCorruptDiff=0.0; holdout days 100% excluded; sig_val_acc 0.6719->0.7348) after beating OLD_DEC14 & C2 on BOTH blind OOS gates; 17/17 unit tests PASS",
+    "Fixed 4 root causes of TV Chart freezes/stutters (ZMQ QThread GIL spin msleep(20/30/50), removed broken 5s 10k-bar diag loop, offloaded ~358ms SMC calc to background threading.Thread + pyqtSignal + 12s debounce, batched all SMC JS drawings/HUD into chart.bulk_run), dropping tv_chart_standalone.py CPU from 40.8% to 9.3-15.6%",
+    "Ran full overnight DEMO session (2026-12-18 00:25->07:33 CET) with forensic human-vs-bot attribution proving pure-bot turnaround vs Dec 17",
+    "Verified Merkava Control Panel '-' and '+' buttons completed and working smoothly (confirmed by user)"
+  ],
+  "verified_benchmarks_20261217_20261218": {
+    "unit_tests": {
+      "file": "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/test_offensive_upgrade_btc.py",
+      "status": "17/17 PASS (L2=1.101ms, Chain=2.10ms)"
+    },
+    "v5_c1_retrain_gates": {
+      "report_json": "/data/LGBM_copilot/state/btc_commander_v5_retrain_ab_report.json",
+      "causality_audit": {"s3_pre_embargo_rows": 179705, "embargo_min": 30, "future_corruption_max_abs_diff": 0.0, "passed": true},
+      "gate1_holdout_6day_129600s": {
+        "OLD_DEC14": {"total_pnl": -68.78, "positive_windows": "2/6", "worst_dd": 40.69, "mean_wr": 46.0, "mean_rr": 0.89, "hard_cuts_n": 192, "hard_cuts_pnl": -258.89},
+        "C1_PURE_CF": {"total_pnl": -60.19, "positive_windows": "0/6", "worst_dd": 35.50, "mean_wr": 47.3, "mean_rr": 0.84, "hard_cuts_n": 159, "hard_cuts_pnl": -240.82},
+        "C2_PLUS_LIVE": {"total_pnl": -60.36, "positive_windows": "0/6", "worst_dd": 35.12, "mean_wr": 47.7, "mean_rr": 0.85, "hard_cuts_n": 162, "hard_cuts_pnl": -246.58}
+      },
+      "gate2_live_deep_l2_b1_13412s": {
+        "OLD_DEC14": {"pnl": -45.09, "max_dd": 51.25, "radj": -0.88, "win_rate": 50.0, "trades": 60, "hard_cuts": 16},
+        "C1_PURE_CF": {"pnl": -34.04, "max_dd": 41.12, "radj": -0.83, "win_rate": 56.1, "trades": 57, "hard_cuts": 14},
+        "C2_PLUS_LIVE": {"pnl": -44.23, "max_dd": 44.31, "radj": -1.00, "win_rate": 49.2, "trades": 61, "hard_cuts": 20}
+      },
+      "promoted_model": "C1_PURE_CF -> /data/LGBM_copilot/models/btc_fa_lgbm_mcts_commander.pkl"
+    },
+    "tv_chart_optimization": {
+      "before_cpu_pct": 40.8,
+      "after_cpu_pct": "9.3-15.6",
+      "async_smc_2200_bars_ms": 358.5,
+      "user_status": "tv csart renben"
+    },
+    "overnight_demo_20261218_forensics": {
+      "watchlog": "/data/LGBM_copilot/state/overnight_20261218_watchlog.md",
+      "total_0025_0733_bal_pl": 98.38,
+      "peak_0430_bal_pl": 105.79,
+      "human_plus_bot_bursts_0042_0050_and_0129_0158": 72.65,
+      "pure_bot_sleep_0200_0733_5h30m": {"bal_pl": 5.77, "active_0200_0500_pnl": 11.48, "dawn_0500_0733_pnl": -5.71, "closed_trades": 134, "win_rate": 64.2, "avg_win": 0.62, "avg_loss": -1.00, "rr_ratio": 0.62, "harvests": 20, "kosar_sl_resets": 0, "errors": 0},
+      "pure_bot_all_nonburst_6h25m": 25.73,
+      "prev_night_dec17_pure_bot_3h30m": -17.93
+    }
+  },
+  "vps_collector": {
+    "host": "5.189.163.88",
+    "status": "running continuously 3+ days (418 MB, 492,417 Deep-L2 SIGINT rows as of 2026-12-18 00:23 CET)"
+  },
+  "backups_created": [
+    "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_commander.pkl.bak_20261214_2333",
+    "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_playbook.txt.bak_20261214_2333",
+    "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_anchor_50_50.npz.bak_20261214_2333",
+    "/data/LGBM_copilot/state/copilot_config.json.bak_20261218_0023",
+    "/data/LGBM_copilot/src/tv_chart_standalone.py.bak_20261218_freeze_fix",
+    "/data/LGBM_copilot/src/htf_advisor/chart_overlay_layer.py.bak_20261218_freeze_fix"
+  ],
+  "next_season_roadmap": [
+    {
+      "priority": 1,
+      "task": "Raise pure-bot R:R (0.62 -> 1.0+) & cut CMD_HARD_COUNTER_CUT bleed (-$240.82 on 6-day holdout) plus quiet dawn/flat-eff30 chop filtering, gated strictly on 6-day Holdout + Live Deep-L2 B1 OOS",
+      "target_files": [
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l4_units_exec_fa_lgbm_mcts.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l3_tactical_mcts_fa_lgbm.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l2_commander_fa_lgbm_mcts.py"
+      ]
+    },
+    {
+      "priority": 2,
+      "task": "Multi-wave live MARKET strike series + higher pressure pending scaling behind BE-SL + DISTANT_FLANK_SHIELD + SACRIFICE_DETACHED",
+      "target_files": [
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l2_commander_fa_lgbm_mcts.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l3_tactical_mcts_fa_lgbm.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l4_units_exec_fa_lgbm_mcts.py"
+      ]
+    },
+    {
+      "priority": 3,
+      "task": "Retrain 30-dim btc_ob_seq_net.pt on full 4+ day VPS + local Deep-L2 corpus (500k+ rows) and re-run B2 vs B1 Blind OOS Gate",
+      "target_files": [
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_neural_ob_seq_net.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_eval_deep_l2_commander_ab.py"
+      ]
+    },
+    {
+      "priority": 4,
+      "task": "Prepare instrument-specific labels/configs for XAUUSD + 2 major FX + 2 major indices via Scalper Station Pro"
+    }
+  ]
+}

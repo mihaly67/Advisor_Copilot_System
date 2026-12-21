@@ -9,38 +9,43 @@ ARCHITEKTÚRA (több monitor):
   Monitor 1: dual_hud_v6.py (candlestick + predikciók)
   Monitor 2/3: hmm_viz_panel.py (HMM rich vizualizációk)
 
-LAYOUT: QTabWidget — 4 tab, mindegyik egy vizualizációs kategória:
+LAYOUT: QTabWidget — 5 tab, mindegyik egy vizualizációs kategória:
   Tab 1 "Posterior ⊕"   — γ_t kördiagram + dq/dt vektor nyíl
   Tab 2 "Timeline"      — folyamat timeline színgradiens
   Tab 3 "Ent/KL/S"      — entrópia/KL/surprise görbe + anomaly kaszkád
   Tab 4 "Sankey/Gauss"  — Sankey átmenet + Gauss 3D felület
+  Tab 5 "Paraméterek"   — HMM real-time paraméter grafikonok + küszöbértékek
 
 FOKOZATOS FEJLESZTÉS: ez a 2. lépés csak a struktúra + ZMQ connect.
 A vizualizációs widget-ek lépésenként jönnek (pyqtgraph + Plotly).
 
 INDÍTÁS: python3 hmm_viz_panel.py
 """
-import sys, os, json, time
+import sys, os, json, time, signal
+os.environ.setdefault('PYQTGRAPH_QT_LIB', 'PyQt6')   # pyqtgraph → PyQt6 binding
 import zmq
 import numpy as np
+import pandas as pd
 from datetime import datetime
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
-                              QHBoxLayout, QLabel, QTabWidget, QTextEdit)
-from PyQt5.QtCore import QThread, pyqtSignal, Qt, QTimer
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
+                              QHBoxLayout, QLabel, QTabWidget, QTextEdit,
+                              QSplitter, QScrollArea)
+from PyQt6.QtCore import QThread, pyqtSignal, Qt, QTimer
 
 # HMM vizualizációs widget-ek (PosteriorCircleWidget, stb.)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hmm_viz_widgets import PosteriorCircleWidget, EntropyKLWidget, TimelineWidget, SankeyWidget
+from hmm_viz_widgets import (PosteriorCircleWidget, EntropyKLWidget, TimelineWidget,
+                              SankeyWidget, HMMParametersWidget)
 
 if os.environ.get("HUD_NO_GPU", "0") == "1":
     os.environ["QTWEBENGINE_DISABLE_GPU"] = "1"
     sys.argv.append("--disable-gpu")
-    QApplication.setAttribute(Qt.AA_UseSoftwareOpenGL)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseSoftwareOpenGL)
 else:
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-gpu --ignore-gpu-blocklist --enable-native-gpu-memory-buffers"
     # Qt Desktop OpenGL backend (NVIDIA P4000/P2000) + pyqtgraph OpenGL gyorsítás
-    QApplication.setAttribute(Qt.AA_UseDesktopOpenGL)
-    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseDesktopOpenGL)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     os.environ["QT_OPENGL"] = "desktop"
     import pyqtgraph as pg
     pg.setConfigOption('useOpenGL', True)
@@ -91,7 +96,10 @@ class ZMQReceiverThread(QThread):
                 idle = time.time() - last_msg_ts
                 if idle > 10.0 and int(idle) % 10 == 0:
                     print(f"[HMM Viz ZMQ] ⚠️ {idle:.0f}s óta nincs adat — várakozás", flush=True)
-            self.msleep(10)
+            # Poll interval: 30ms (33Hz) — a belső while True már coalescing-olja
+            # az összes üzenetet egy emit-be. A bridge tick-ek ~1-2s-onként jönnek,
+            # de így a UI thread nem pörög feleslegesen 100Hz-cel (msleep(10) volt).
+            self.msleep(30)
 
     def stop(self):
         self.running = False
@@ -110,13 +118,43 @@ class HMMVizPanel(QMainWindow):
         # Instrument az ablak címben — konzisztencia a chart-tal (tv_chart_standalone.py).
         # A HMM panel instrument-agnosztikus (csak ZMQ 5557-t hallgat), de az instrument
         # a címben egyértelművé teszi, melyik instrument adatait mutatja.
-        self._instrument = os.environ.get('INSTRUMENT', 'BTCUSD').upper()
+        self._instrument = os.environ.get('INSTRUMENT', 'XAUUSD').upper()
         self.setWindowTitle(f"Jules Scalper — HMM Rich Viz Panel [{self._instrument}]")
-        self.resize(900, 1000)
+        # Dinamikus ablak-méret: automatikusan illeszkedik a képernyőbe (2026-11-02 fix)
+        # Korábban resize(900, 1000) volt → 100px túllógott a 900px magú képernyőn.
+        # availableGeometry() KDE alatt nem vonja le a Plasma panelt → fix margin.
+        screen = QApplication.primaryScreen()
+        if screen:
+            sg = screen.availableGeometry()
+            # Plasma panel a képernyő alján (~40px overlay) + címsor (~29px) + margin
+            # Elérhető magasság = képernyő_magasság - címsor(29) - Plasma(40) - margin(10)
+            avail_h = sg.height() - 80   # címsor + Plasma panel + margin
+            avail_w = sg.width() - 40
+            w = min(920, avail_w)
+            h = min(avail_h, 820)        # max 820px (900px képernyő → 820px ablak)
+            self.resize(w, h)
+            # Középre igazítás, y=10 a címsornak (az ablak y=10+29=39-től indul a tartalom)
+            x = sg.x() + max(0, (sg.width() - w) // 2)
+            y = sg.y() + 10
+            self.move(x, y)
+        else:
+            self.resize(900, 780)
+        self.setMinimumSize(600, 400)  # ne lehessen túlkicsire húzni
         self.setStyleSheet("background-color: #0d0d0d; color: #ffffff;")
         self._last_data = None
         self._tick_count = 0
         self._last_hmm = None       # hold-mode cache: utolsó valódi HMM értékek
+        # Coalescing: ha több ZMQ üzenet jön gyorsan, csak az utolsót dolgozzuk fel.
+        # _pending_data = legutóbbi nyers adat (felülírja a korábbiakat).
+        # _coalesce_timer = 50ms debounce QTimer — _process_data() hívás.
+        self._pending_data = None
+        self._coalesce_timer = QTimer()
+        self._coalesce_timer.setSingleShot(True)
+        self._coalesce_timer.timeout.connect(self._process_data)
+        # Dirty flag: ha a hmm_score + hmm_state nem változott, skip a widget frissítés.
+        self._last_signature = None
+        self._last_hmm_seq = None
+        self._last_hmm_sig = None
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -138,7 +176,7 @@ class HMMVizPanel(QMainWindow):
         info.addWidget(self.state_label, stretch=1)
 
         self.dq_label = QLabel("dq: --- | ⬆ ⬇ ·")
-        self.dq_label.setTextFormat(Qt.RichText)
+        self.dq_label.setTextFormat(Qt.TextFormat.RichText)
         self.dq_label.setStyleSheet(
             "color: #66ccff; font-size: 13px; font-weight: bold; padding: 6px 10px; "
             "background-color: #111122; border: 1px solid #3366aa; border-radius: 4px;")
@@ -154,14 +192,175 @@ class HMMVizPanel(QMainWindow):
             "H:0.00 KL:0.00 S:0.00 | vol:0.00&sigma;<br>"
             "dq:0.000 <span style='color:#555'>&#9193;build</span> "
             "<span style='color:#555'>&#9196;diss</span> <span style='color:#555'>&middot;</span>")
-        self.hmm_rich_label.setTextFormat(Qt.RichText)
+        self.hmm_rich_label.setTextFormat(Qt.TextFormat.RichText)
         self.hmm_rich_label.setStyleSheet(
             "color: #66ccff; font-size: 12px; font-weight: bold; padding: 8px 12px; "
             "background-color: #111122; border: 1px solid #3366aa; border-radius: 4px;")
         layout.addWidget(self.hmm_rich_label)
 
         self._build_tabs(layout)
+        self._init_history()
         self._start_zmq()
+
+    def _init_history(self):
+        """Előzmények automatikus betöltése a history_init.csv-ből a grafikonok azonnali indításához."""
+        try:
+            from scalper_v6_online_bridge import load_history_init, DollarBarAggregator
+            import scalper_copilot_v6 as v6
+            from hmm_anomaly_detector import HMMAnomalyDetector
+
+            history = load_history_init()
+            if not history or len(history) < 50:
+                return
+            # Valós M1 gyertyák használata a torzító mikro dollár bárok helyett
+            bars_df = pd.DataFrame(history)
+            if 'time' in bars_df.columns:
+                bars_df['time'] = pd.to_datetime(bars_df['time'])
+                bars_df = bars_df.set_index('time')
+                bars_df = bars_df[~bars_df.index.duplicated(keep='last')]
+            if bars_df is None or len(bars_df) < 30:
+                return
+            # A legutolsó 200 M1 barra szűkítünk az azonnali villámgyors induláshoz
+            bars_df = bars_df.iloc[-200:]
+            from models.rabiner_causal_hmm import compute_hmm_features
+            hmm_feats = compute_hmm_features(bars_df)
+            if hmm_feats is None or len(hmm_feats) < 30:
+                return
+            inst = os.environ.get("INSTRUMENT")
+            if not inst:
+                try:
+                    from instrument_config import INSTRUMENT as CFG_INST
+                    inst = CFG_INST
+                except Exception:
+                    inst = "US500"
+            det = HMMAnomalyDetector(instrument=inst)
+            window = getattr(det, 'window', 30)
+            start_idx = max(window, len(hmm_feats) - 100)
+            print(f"[HMM Viz] Előzmények számítása és betöltése ({len(hmm_feats) - start_idx} bar)...", flush=True)
+            for i in range(start_idx, len(hmm_feats) + 1):
+                sub = hmm_feats.iloc[:i]
+                r = det.detect(sub)
+                if not r or r.get('hmm_state', -1) == -1:
+                    continue
+                # Tab 3 Görbék
+                if hasattr(self, 'entropy_widget'):
+                    h_ll = float(r.get('log_likelihood', -160.0))
+                    ll_q = max(0.05, min(1.0, (h_ll - (-650.0)) / ((-100.0) - (-650.0))))
+                    tr_p = float(r.get('transition_prob', 0.90))
+                    osc_s = max(0.05, 1.0 - float(r.get('score_osc', 0.0)))
+                    self.entropy_widget.set_data(
+                        H=r.get('entropy_norm', 0.0),
+                        KL=r.get('kl_stationary', 0.0),
+                        S=r.get('bayesian_surprise', 0.0),
+                        score_ll=r.get('score_ll', 0.0),
+                        score_trans=r.get('score_trans', 0.0),
+                        score_osc=r.get('score_osc', 0.0),
+                        anomaly_score=r.get('anomaly_score', 0.0),
+                        anomaly_level=r.get('anomaly_level', 'normal'),
+                        kl_warning=r.get('kl_warning', None),
+                        kl_critical=r.get('kl_critical', None),
+                        s_warning=r.get('s_warning', None),
+                        s_critical=r.get('s_critical', None),
+                        h_warning=r.get('h_warning', None),
+                        ll_quality=ll_q,
+                        trans_prob=tr_p,
+                        osc_smooth=osc_s
+                    )
+                # Tab 2 Timeline
+                if hasattr(self, 'timeline_widget'):
+                    self.timeline_widget.set_data(
+                        curr_state=r.get('hmm_state', -1),
+                        state_conf=r.get('state_confidence', 0.0),
+                        dq_speed=r.get('dq_speed', 0.0),
+                        is_building=r.get('is_building', False),
+                        is_dissolving=r.get('is_dissolving', False),
+                        is_interrupted=r.get('is_interrupted', False)
+                    )
+                # Tab 5 Paraméterek
+                if hasattr(self, 'params_widget'):
+                    self.params_widget.set_data(
+                        anomaly_score=r.get('anomaly_score', 0.0),
+                        score_ll=r.get('score_ll', 0.0),
+                        score_trans=r.get('score_trans', 0.0),
+                        score_osc=r.get('score_osc', 0.0),
+                        ret1=r.get('expected_return_1', 0.0),
+                        ret5=r.get('expected_return_5', 0.0),
+                        trans_prob=r.get('transition_prob', 0.0),
+                        trend_str=r.get('trend_strength', 0.0),
+                        trend_dir=r.get('trend_direction', 0),
+                        dur=r.get('expected_duration', 0.0),
+                        vol=r.get('state_volatility', 0.0),
+                        alt_prob=r.get('alt_state_prob', 0.0),
+                        alt_name=r.get('alt_state_name', '---'),
+                        rare=r.get('rare_transition', False),
+                        anomaly_type=r.get('anomaly_type', 'none'),
+                        hmm_ll=r.get('log_likelihood', 0.0),
+                        warn=r.get('anomaly_warning', None),
+                        crit=r.get('anomaly_critical', None),
+                        w_ll=r.get('w_ll', None),
+                        w_trans=r.get('w_trans', None),
+                        w_osc=r.get('w_osc', None),
+                        p_change=r.get('p_change', None),
+                        kl_w=r.get('kl_warning', None),
+                        kl_c=r.get('kl_critical', None),
+                        s_w=r.get('s_warning', None),
+                        s_c=r.get('s_critical', None),
+                        h_w=r.get('h_warning', None),
+                        state_name=r.get('hmm_state_name', None),
+                        state_conf=r.get('state_confidence', None)
+                    )
+            # Cold Start Fix: Kezdeti állapot azonnali átadása a Tab 1 és Tab 4 widgeteknek
+            if 'r' in locals() and r:
+                if hasattr(self, 'posterior_widget'):
+                    self.posterior_widget.set_data(
+                        gamma=r.get('posterior_gamma', []),
+                        dq_speed=r.get('dq_speed', 0.0),
+                        dq_direction=r.get('dq_direction', []),
+                        curr_state=r.get('hmm_state', -1),
+                        curr_state_name=r.get('hmm_state_name', '---'),
+                        state_confidence=r.get('state_confidence', 0.0),
+                        is_interrupted=r.get('is_interrupted', False),
+                        is_building=r.get('is_building', False),
+                        is_dissolving=r.get('is_dissolving', False)
+                    )
+                if hasattr(self, 'sankey_widget'):
+                    self.sankey_widget.set_data(
+                        transmat=r.get('transmat', []),
+                        stationary=r.get('stationary_dist', []),
+                        posterior=r.get('posterior_gamma', []),
+                        curr_state=r.get('hmm_state', -1),
+                        curr_state_name=r.get('hmm_state_name', '---')
+                    )
+                # Hold-mode cache inicializálása
+                self._last_hmm = {f'hmm_{k}': v for k, v in r.items()}
+                self._last_hmm['hmm_state'] = r.get('hmm_state', -1)
+                self._last_hmm['hmm_state_name'] = r.get('hmm_state_name', '---')
+                self._last_hmm['hmm_score'] = r.get('anomaly_score', 0.0)
+                self._last_hmm['hmm_level'] = r.get('anomaly_level', 'normal')
+                self._last_hmm['hmm_confidence'] = r.get('state_confidence', 0.0)
+                self._last_hmm['hmm_dq_speed'] = r.get('dq_speed', 0.0)
+                self._last_hmm['hmm_is_building'] = r.get('is_building', False)
+                self._last_hmm['hmm_is_dissolving'] = r.get('is_dissolving', False)
+                self._last_hmm['hmm_is_interrupted'] = r.get('is_interrupted', False)
+
+                # Info sávok kezdeti frissítése
+                st_name = r.get('hmm_state_name', '---')
+                lvl = r.get('anomaly_level', 'normal')
+                lvl_em = {'normal': '🟢', 'warning': '🟡', 'critical': '🔴'}.get(lvl, '⚪')
+                st_col = {'normal': '#00ff88', 'warning': '#ffcc00', 'critical': '#ff4444'}.get(lvl, '#888888')
+                self.state_label.setText(f"{lvl_em} {st_name}")
+                self.state_label.setStyleSheet(
+                    f"color: {st_col}; font-size: 14px; font-weight: bold; padding: 6px 10px; "
+                    f"background-color: #1a1a1a; border: 1px solid {st_col}; border-radius: 4px;")
+            if hasattr(self, 'params_widget'):
+                self.params_widget._refresh()
+            if hasattr(self, 'entropy_widget'):
+                self.entropy_widget._refresh()
+            if hasattr(self, 'timeline_widget'):
+                self.timeline_widget._refresh()
+            print(f"[HMM Viz] ✅ Előzmények sikeresen inicializálva a panel grafikonjaiban!", flush=True)
+        except Exception as e:
+            print(f"[HMM Viz] ⚠️ Figyelmeztetés: előzmény betöltése sikertelen ({e})", flush=True)
 
     def _build_tabs(self, layout):
         """4 tab létrehozása — mindegyik placeholder-el (későbbi lépésekben töltjük)."""
@@ -230,6 +429,7 @@ class HMMVizPanel(QMainWindow):
             "            border: none; }")
         _tlg.addWidget(_tl_guide_text)
         self.timeline_subtabs.addTab(_tl_guide_tab, "📖 Útmutató")
+        self.timeline_subtabs.currentChanged.connect(self._on_timeline_subtab_changed)
         _t2.addWidget(self.timeline_subtabs)
         self.tabs.addTab(self.tab_timeline, "Timeline")
         # === TAB 3: Ent/KL/S — ALFÜLEKKEL (görbék + útmutató) ===
@@ -260,6 +460,7 @@ class HMMVizPanel(QMainWindow):
             "            border: none; }")
         _eg.addWidget(_ent_guide_text)
         self.entropy_subtabs.addTab(_ent_guide_tab, "📖 Útmutató")
+        self.entropy_subtabs.currentChanged.connect(self._on_entropy_subtab_changed)
         _t3.addWidget(self.entropy_subtabs)
         self.tabs.addTab(self.tab_entropy, "Ent/KL/S")
         # === TAB 4: Sankey/Gauss — ALFÜLEKKEL (sankey + útmutató) ===
@@ -292,14 +493,81 @@ class HMMVizPanel(QMainWindow):
         self.sankey_subtabs.addTab(_sk_guide_tab, "📖 Útmutató")
         _t4.addWidget(self.sankey_subtabs)
         self.tabs.addTab(self.tab_sankey, "Sankey/Gauss")
+        # === TAB 5: Paraméterek — HMM real-time paraméter grafikonok ===
+        self.tab_params = QWidget()
+        _t5 = QVBoxLayout(self.tab_params)
+        _t5.setContentsMargins(0, 0, 0, 0)
+        # Tab 5 alfülek (📈 Paraméterek + 📖 Útmutató) — mint a többi tab-nál
+        self.params_subtabs = QTabWidget()
+        self.params_subtabs.setStyleSheet(
+            "QTabWidget::pane { border: none; background-color: #0d0d0d; }"
+            "QTabBar::tab { background: #1a1a2a; color: #888; padding: 6px 14px; "
+            "border: 1px solid #333; border-bottom: none; border-radius: 4px 4px 0 0; }"
+            "QTabBar::tab:selected { background: #0d3344; color: #00d2ff; }")
+        _params_tab = QWidget()
+        _pt = QVBoxLayout(_params_tab)
+        _pt.setContentsMargins(0, 0, 0, 0)
+        self.params_widget = HMMParametersWidget()
+        _pt.addWidget(self.params_widget)
+        self.params_subtabs.addTab(_params_tab, "📈 Paraméterek")
+        _params_guide_tab = QWidget()
+        _pgt = QVBoxLayout(_params_guide_tab)
+        _params_guide_text = QTextEdit()
+        _params_guide_text.setReadOnly(True)
+        _params_guide_text.setHtml(self._params_guide_html())
+        _params_guide_text.setStyleSheet(
+            "QTextEdit { background-color: #0d0d0d; color: #ccc; "
+            "font-size: 13px; border: none; }")
+        _pgt.addWidget(_params_guide_text)
+        self.params_subtabs.addTab(_params_guide_tab, "📖 Útmutató")
+        self.params_subtabs.currentChanged.connect(self._on_params_subtab_changed)
+        _t5.addWidget(self.params_subtabs)
+        self.tabs.addTab(self.tab_params, "📊 Paraméterek")
+        self.tabs.currentChanged.connect(self._on_main_tab_changed)
         layout.addWidget(self.tabs, stretch=1)
+
+    def _on_main_tab_changed(self, idx):
+        if idx == 0 and hasattr(self, 'posterior_widget'):
+            self.posterior_widget.update()
+            QTimer.singleShot(25, self.posterior_widget.update)
+        elif idx == 1 and hasattr(self, 'timeline_widget'):
+            self.timeline_widget._refresh()
+            QTimer.singleShot(25, self.timeline_widget._refresh)
+        elif idx == 2 and hasattr(self, 'entropy_widget'):
+            self.entropy_widget._refresh()
+            QTimer.singleShot(25, self.entropy_widget._refresh)
+        elif idx == 3 and hasattr(self, 'sankey_widget'):
+            if hasattr(self.sankey_widget, '_refresh_sankey'):
+                self.sankey_widget._refresh_sankey()
+            if hasattr(self.sankey_widget, '_refresh_distribution'):
+                self.sankey_widget._refresh_distribution()
+            self.sankey_widget.update()
+            QTimer.singleShot(25, self.sankey_widget.update)
+        elif idx == 4 and hasattr(self, 'params_widget'):
+            self.params_widget._refresh()
+            QTimer.singleShot(25, self.params_widget._refresh)
+
+    def _on_timeline_subtab_changed(self, idx):
+        if idx == 0 and hasattr(self, 'timeline_widget'):
+            self.timeline_widget._refresh()
+            QTimer.singleShot(25, self.timeline_widget._refresh)
+
+    def _on_entropy_subtab_changed(self, idx):
+        if idx == 0 and hasattr(self, 'entropy_widget'):
+            self.entropy_widget._refresh()
+            QTimer.singleShot(25, self.entropy_widget._refresh)
+
+    def _on_params_subtab_changed(self, idx):
+        if idx == 0 and hasattr(self, 'params_widget'):
+            self.params_widget._refresh()
+            QTimer.singleShot(25, self.params_widget._refresh)
 
     def _add_placeholder_tab(self, attr_name, tab_title, placeholder_text):
         """Egy tab létrehozása placeholder QLabel-lel."""
         tab = QWidget()
         t = QVBoxLayout(tab)
         lbl = QLabel(placeholder_text)
-        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl.setStyleSheet("color: #666; font-size: 14px; background-color: #1a1a1a;")
         t.addWidget(lbl)
         setattr(self, attr_name, tab)
@@ -1013,6 +1281,88 @@ re-train történt (újra tanították).</p>
 Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-10-21</p>"""
 
 
+    def _params_guide_html(self):
+        """Részletes HTML útmutató a Tab 5 (Paraméterek) értelmezéséhez."""
+        return """<h2 style="color:#00d2ff;">📊 Tab 5 Kisokos — HMM Paraméterek</h2>
+
+<p>Ez a fül a HMM <b>összes metrikáját</b> valós idejű grafikonon mutatja,
+instrument-adaptív küszöbértékekkel. A grafikonok görgethetők (QScrollArea) —
+minden plot külön olvasható, nem nyomódnak össze.</p>
+
+<h3 style="color:#00ff88;">1. A négy grafikon</h3>
+<table border="1" cellpadding="6" style="border-collapse:collapse;color:#ccc;">
+<tr style="background:#222;color:#fff;"><th>Plot</th><th>Metrikák</th><th>Küszöbvonalak</th></tr>
+<tr><td>① Anomália Score</td><td>anomaly_score [0,1]</td><td>WARN (sárga), CRIT (piros)</td></tr>
+<tr><td>② Kaszkád</td><td>score_ll, score_trans, score_osc</td><td>komponens küszöb (narancs)</td></tr>
+<tr><td>③ Forecast</td><td>E[r1], E[r5], TransProb, TrendStr</td><td>nulla vonal</td></tr>
+<tr><td>④ Tartósság</td><td>duration, volatility, alt_state_prob</td><td>csapda küszöb 0.300</td></tr>
+</table>
+
+<h3 style="color:#00ff88;">2. Adaptív küszöbök — hogyan működnek?</h3>
+<p>A küszöbértékek <b>nem hardkódoltak</b> — instrument-adaptívak:</p>
+<ul>
+<li><b>Detector baseline:</b> a HMM modell betöltésekor kalibrálja a
+<code>_calibrate_thresholds()</code> a transmat_-ből:
+  <ul>
+  <li><b>p_change</b> = Σ π*_i (1 - A_ii) — állapotváltozás valószínűsége/bar</li>
+  <li><b>WARN</b> = baseline_score + 0.15, <b>CRIT</b> = baseline + 0.35</li>
+  <li>BTCUSD: p_change≈0.16 (stabil) → WARN≈0.25, CRIT≈0.45</li>
+  <li>XAUUSD: p_change≈0.30 (choppy) → magasabb küszöbök (kevesebb false+)</li>
+  </ul></li>
+<li><b>Widget finomítás:</b> a Tab 3 Ent/KL/S widget a rolling buffer
+statisztikájából (mean + 1σ = WARN, mean + 2σ = CRIT) finomítja a küszöböt.
+Az effektív küszöb = <code>max(detector_baseline, adaptive)</code> — sosem
+alacsonyabb a detector baseline-nál.</li>
+</ul>
+
+<h3 style="color:#00ff88;">3. KL küszöb — miért volt rossz a fix 0.50?</h3>
+<p>A <b>KL = D_KL(γ_t ‖ π*)</b> (normától eltérés) skálája modell-függő:
+ha a stacionárius eloszlás koncentrált (egy állapot dominál), a tipikus KL
+érték 1-2 is lehet normálisan — a fix 0.50 küszöb <b>mindig alulmaradt</b>.</p>
+<p><b>Javítás:</b> a detector most a stacionárius entrópiából (H(π*)) kalibrálja:
+<code>KL_WARN ≈ H(π*)</code>, <code>KL_CRIT ≈ H(π*) × 1.5</code>.
+BTCUSD-nél H(π*) ≈ 1.3-1.7, tehát KL_WARN ≈ 1.5 — reális!</p>
+
+<h3 style="color:#00ff88;">4. A kaszkád komponensek jelentése</h3>
+<ul>
+<li><b>LL (log-likelihood):</b> a modell meglepetése — alacsony LL = a jelenlegi
+adat nem illik a modellhez (manipuláció gyanú)</li>
+<li><b>Trans (átmenet ritkaság):</b> ritka állapotátmenet = szokatlan ugrás
+(trendforduló gyanú)</li>
+<li><b>Osc (oszcilláció):</b> gyors állapotváltás 10 bar-ban = zaj vagy
+manipuláció (ingadozás gyanú)</li>
+</ul>
+<p>A <b>anomaly_score = w_ll·LL + w_trans·Trans + w_osc·Osc</b>, ahol a súlyok
+instrument-adaptívak (BTCUSD: LL=0.40, Trans=0.35, Osc=0.25).</p>
+
+<h3 style="color:#00ff88;">5. Forecast értelmezése</h3>
+<ul>
+<li><b>E[r1]:</b> várható return 1 bar-ra (zöld=pozitív, piros=negatív)</li>
+<li><b>E[r5]:</b> várható return 5 bar-ra (szaggatott)</li>
+<li><b>TransProb:</b> P(állapotváltás) — magas = instabil rezsim</li>
+<li><b>TrendStr:</b> trend erősség [0,1] a 6 állapot return-skáláján</li>
+</ul>
+
+<h3 style="color:#00ff88;">6. Tartósság + csapda gyanú</h3>
+<ul>
+<li><b>Duration:</b> várható tartózkodási idő az aktuális állapotban (bar)</li>
+<li><b>Volatility:</b> állapot-specifikus volatilitás (σ)</li>
+<li><b>AltStateProb:</b> 2. legvalószínűbb állapot valószínűsége —
+ha > 30% (piros küszöb), <b>csapda gyanú</b> (luring: a modell bizonytalan,
+manipuláció esetén gyakori)</li>
+</ul>
+
+<h3 style="color:#00ff88;">7. Model paraméter panel (legalul)</h3>
+<p>A statikus panel a modell kalibrált paramétereit mutatja:
+<b>p_change</b>, <b>súlyok</b> (w_ll/w_trans/w_osc), <b>küszöbök</b> (WARN/CRIT),
+<b>state_names</b>. Ezek instrument-specifikusak — BTCUSD és XAUUSD között
+eltérnek, mert a pioc dinamikája más.</p>
+
+<hr>
+<p style="color:#555;font-size:11px;">HMM Viz Panel v1.5 | Scalper Copilot |
+Tab 5: Paraméterek (real-time grafikonok + adaptív küszöbök) | Kisokos | 2026-11-01</p>"""
+
+
     def _start_zmq(self):
         """ZMQ SUB thread indítása + status timer."""
         self.zmq_thread = ZMQReceiverThread(port=5557)
@@ -1023,9 +1373,22 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
         self.status_timer.start(500)
 
     def on_data(self, data):
-        """ZMQ üzenet érkezett — cache-eljük + frissítjük az info bar-t."""
+        """ZMQ üzenet érkezett — COALESCING: csak cache-eljük, 50ms múlva dolgozzuk fel.
+        Ha több üzenet jön gyorsan (pl. tick burst), csak az utolsót dolgozzuk fel.
+        Ez csökkenti a UI thread terhelését és elkerüli a timer kiéheztetést."""
         self._last_data = data
         self._tick_count += 1
+        self._pending_data = data
+        if not self._coalesce_timer.isActive():
+            self._coalesce_timer.start(50)
+
+    def _process_data(self):
+        """Debounce után valódi feldolgozás — az összes widget frissítése.
+        Dirty flag: ha a hmm_score + hmm_state signature nem változott, skip."""
+        if self._pending_data is None:
+            return
+        data = self._pending_data
+        self._pending_data = None  # feldolgozva
 
         # === HOLD-MODE CACHE: hold last real HMM values until next prediction ===
         # A bridge prediction=None tick-eknél hmm_state=-1-et küld (build_msg else ág).
@@ -1033,13 +1396,27 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
         # így a kördiagram + dq/dt vektor nem villog (nem esik üresre mind 50. tick-nél).
         # Detektálás: hmm_state==-1 AND hmm_dq_speed==0.0 → "no prediction" tick
         raw_hmm_state = data.get('hmm_state', -1)
-        is_no_pred = (raw_hmm_state == -1)
-        if is_no_pred and self._last_hmm is not None:
-            # HOLD: cache-elt HMM értékek → data dict felülírása (mint a HUD)
+        if raw_hmm_state == -1 and self._last_hmm is not None:
+            # HOLD: cache-elt HMM értékek → data dict felülírása (folytonos élő megjelenítés)
             data.update(self._last_hmm)
-        elif not is_no_pred:
-            # VALÓDI HMM predikció: cache frissítése (összes HMM mező a rich label-hez)
+        elif raw_hmm_state != -1:
+            # VALÓDI HMM predikció: cache frissítése
             self._last_hmm = {k: v for k, v in data.items() if k.startswith('hmm_')}
+
+        # is_no_pred CSAK akkor True, ha még egyáltalán nincs HMM adat sem a tickből, sem a cache-ből
+        is_no_pred = (data.get('hmm_state', -1) == -1) and (self._last_hmm is None)
+
+        # === DINAMIKUS STATE MAPPING: bridge state_order → widget STATE_ORDER ===
+        # A widgetek hardkódolt STATE_ORDER=[5,1,4,0,3,2]-t használtak (csak XAUUSD-ra jó).
+        # A bridge most továbbítja a model saját state_order-jét — frissítjük a modul-szintű
+        # konstansokat, hogy a _viterbi_to_rang() és widgetek a HELYES mapping-et használják.
+        so = data.get('hmm_state_order')
+        sn = data.get('hmm_state_names')
+        if so and sn and len(so) >= 6 and len(sn) >= 6:
+            import hmm_viz_widgets as _hw
+            if list(_hw.STATE_ORDER) != list(so):
+                _hw.STATE_ORDER = list(so)
+                _hw.STATE_NAMES = list(sn)
 
         # State label frissítése (emoji + szín a szint alapján)
         state_name = data.get('hmm_state_name', '---')
@@ -1082,9 +1459,13 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
         hmm_vol = data.get('hmm_vol', 0.0)
         rare_col = '#ff4444' if hmm_rare else '#66ccff'
         alt_col = '#ff8800' if hmm_alt_p > 0.30 else '#66ccff'
-        H_col = '#ffcc00' if hmm_H > 0.70 else '#66ccff'
-        kl_col = '#ff4444' if hmm_kl > 0.50 else '#66ccff'
-        s_col = '#ff4444' if hmm_s > 0.50 else '#66ccff'
+        # Adaptív küszöbök (instrument-adaptív — detector-ból jön ZMQ-n, nem hardkódott)
+        kl_warn = data.get('hmm_kl_warning', 1.0)
+        s_warn = data.get('hmm_s_warning', 0.5)
+        h_warn = data.get('hmm_h_warning', 0.70)
+        H_col = '#ffcc00' if hmm_H > h_warn else '#66ccff'
+        kl_col = '#ff4444' if hmm_kl > kl_warn else '#66ccff'
+        s_col = '#ff4444' if hmm_s > s_warn else '#66ccff'
         vol_col = '#ff8800' if hmm_vol > 1.5 else '#66ccff'
         r1_col = '#00ff88' if hmm_r1 > 0 else '#ff4444' if hmm_r1 < 0 else '#66ccff'
         r5_col = '#00ff88' if hmm_r5 > 0 else '#ff4444' if hmm_r5 < 0 else '#66ccff'
@@ -1115,10 +1496,28 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
                 state_confidence=state_conf,
                 is_interrupted=is_i, is_building=is_b, is_dissolving=is_d)
 
-        # EntropyKLWidget frissítése (Tab 3) — CSAK valódi HMM frissítésnél!
-        # (is_no_pred=hold-mode: ne appendáljunk újra ugyanazt az értéket a buffer-be,
-        # különben a görbe "felfújjuk" ismétlődő értékekkel)
-        if not is_no_pred and hasattr(self, 'entropy_widget'):
+        # === ÚJ HMM PREDICIÓ DETEKTÁLÁSA (Idősor görbékhez) ===
+        hmm_seq = data.get('hmm_seq', None)
+        curr_ts = data.get('ts') or data.get('timestamp')
+        if hmm_seq is not None and hmm_seq > 0:
+            is_new_hmm = (hmm_seq != self._last_hmm_seq)
+            if is_new_hmm:
+                self._last_hmm_seq = hmm_seq
+        else:
+            sig_bar = (data.get('hmm_state'), data.get('hmm_ll'), curr_ts)
+            is_new_hmm = (sig_bar != self._last_hmm_sig)
+            if is_new_hmm:
+                self._last_hmm_sig = sig_bar
+
+        # Gördülő görbék (Tab 2, Tab 3, Tab 5): új HMM állapotnál VAGY legalább másodpercenként 1 pont
+        # Így a diagramok valós időben, élőben haladnak a tickekkel és nem fagynak be
+        now = time.time()
+        should_append = is_new_hmm or (now - getattr(self, '_last_chart_append_ts', 0) >= 1.0)
+        if should_append:
+            self._last_chart_append_ts = now
+
+        # EntropyKLWidget frissítése (Tab 3)
+        if should_append and not is_no_pred and hasattr(self, 'entropy_widget'):
             H = data.get('hmm_entropy_norm', 0.0)
             KL = data.get('hmm_kl', 0.0)
             S = data.get('hmm_surprise', 0.0)
@@ -1127,22 +1526,32 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
             score_osc = data.get('hmm_score_osc', 0.0)
             anomaly_score = data.get('hmm_score', 0.0)
             anomaly_level = data.get('hmm_level', 'normal')
+            h_ll = float(data.get('hmm_ll', -160.0))
+            ll_q = max(0.05, min(1.0, (h_ll - (-650.0)) / ((-100.0) - (-650.0))))
+            tr_p = float(data.get('hmm_transition_prob', 0.90))
+            osc_s = max(0.05, 1.0 - float(score_osc))
             self.entropy_widget.set_data(
                 H=H, KL=KL, S=S,
                 score_ll=score_ll, score_trans=score_trans, score_osc=score_osc,
-                anomaly_score=anomaly_score, anomaly_level=anomaly_level)
+                anomaly_score=anomaly_score, anomaly_level=anomaly_level,
+                kl_warning=data.get('hmm_kl_warning', None),
+                kl_critical=data.get('hmm_kl_critical', None),
+                s_warning=data.get('hmm_s_warning', None),
+                s_critical=data.get('hmm_s_critical', None),
+                h_warning=data.get('hmm_h_warning', None),
+                ll_quality=ll_q,
+                trans_prob=tr_p,
+                osc_smooth=osc_s)
 
-        # TimelineWidget frissítése (Tab 2) — CSAK valódi HMM frissítésnél!
-        # (is_no_pred=hold-mode: ne appendáljunk újra ugyanazt az értéket a buffer-be)
-        if not is_no_pred and hasattr(self, 'timeline_widget'):
+        # TimelineWidget frissítése (Tab 2)
+        if should_append and not is_no_pred and hasattr(self, 'timeline_widget'):
             curr_state = data.get('hmm_state', -1)
             state_conf = data.get('hmm_confidence', 0.0)
             self.timeline_widget.set_data(
                 curr_state=curr_state, state_conf=state_conf, dq_speed=dq_speed,
                 is_building=is_b, is_dissolving=is_d, is_interrupted=is_i)
 
-        # SankeyWidget frissítése (Tab 4) — CSAK valódi HMM frissítésnél!
-        # (transmat ritkán változik, de γ_t overlay minden HMM frissítésnél frissül)
+        # SankeyWidget frissítése (Tab 4)
         if not is_no_pred and hasattr(self, 'sankey_widget'):
             transmat = data.get('hmm_transmat', [])
             stationary = data.get('hmm_stationary', [])
@@ -1151,6 +1560,40 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
             self.sankey_widget.set_data(
                 transmat=transmat, stationary=stationary, posterior=posterior,
                 curr_state=curr_state, curr_state_name=state_name)
+
+        # HMMParametersWidget frissítése (Tab 5)
+        if not is_no_pred and hasattr(self, 'params_widget'):
+            self.params_widget.set_data(
+                anomaly_score=data.get('hmm_score', 0.0),
+                score_ll=data.get('hmm_score_ll', 0.0),
+                score_trans=data.get('hmm_score_trans', 0.0),
+                score_osc=data.get('hmm_score_osc', 0.0),
+                ret1=data.get('hmm_ret_1', 0.0),
+                ret5=data.get('hmm_ret_5', 0.0),
+                trans_prob=data.get('hmm_transition_prob', 0.0),
+                trend_str=data.get('hmm_trend_str', 0.0),
+                trend_dir=data.get('hmm_trend_dir', 0),
+                dur=data.get('hmm_duration', 0.0),
+                vol=data.get('hmm_vol', 0.0),
+                alt_prob=data.get('hmm_alt_prob', 0.0),
+                alt_name=data.get('hmm_alt_name', '---'),
+                rare=data.get('hmm_rare_trans', False),
+                anomaly_type=data.get('hmm_type', 'none'),
+                hmm_ll=data.get('hmm_ll', 0.0),
+                warn=data.get('hmm_anomaly_warning', None),
+                crit=data.get('hmm_anomaly_critical', None),
+                w_ll=data.get('hmm_w_ll', None),
+                w_trans=data.get('hmm_w_trans', None),
+                w_osc=data.get('hmm_w_osc', None),
+                p_change=data.get('hmm_p_change', None),
+                kl_w=data.get('hmm_kl_warning', None),
+                kl_c=data.get('hmm_kl_critical', None),
+                s_w=data.get('hmm_s_warning', None),
+                s_c=data.get('hmm_s_critical', None),
+                h_w=data.get('hmm_h_warning', None),
+                state_name=data.get('hmm_state_name', None),
+                state_conf=data.get('hmm_confidence', None),
+                append_history=should_append)
 
     def _update_status(self):
         """Info bar frissítése — tick számláló + utolsó frissítés ideje."""
@@ -1161,15 +1604,73 @@ Tab 4: Sankey/Gauss (átmenet mátrix + eloszlás) | Részletes kisokos | 2026-1
             f"📡 HMM Viz Panel | tick #{self._tick_count} | utolsó: {ts}")
 
     def closeEvent(self, event):
-        """Ablak bezárása — ZMQ thread leállítása."""
+        """Ablak bezárása — ZMQ thread + timerek leállítása."""
         self.zmq_thread.stop()
         self.status_timer.stop()
+        self._coalesce_timer.stop()
         super().closeEvent(event)
 
 
+_pending_vis_cmd = None
+
+
+def _sig_show_handler(signum, frame):
+    global _pending_vis_cmd
+    _pending_vis_cmd = "show"
+
+
+def _sig_hide_handler(signum, frame):
+    global _pending_vis_cmd
+    _pending_vis_cmd = "hide"
+
+
+def _is_background_mode() -> bool:
+    if "--background" in sys.argv:
+        return True
+    if "--desktop" in sys.argv:
+        return False
+    prefs_path = "/data/LGBM_copilot/state/launcher_prefs.json"
+    try:
+        if os.path.exists(prefs_path):
+            with open(prefs_path, "r", encoding="utf-8") as f:
+                prefs = json.load(f)
+            return prefs.get("hmm_mode", "desktop") == "background"
+    except Exception:
+        pass
+    return False
+
+
 if __name__ == '__main__':
-    app = QApplication(sys.argv)
+    bg_mode = _is_background_mode()
+    qt_args = [a for a in sys.argv if a not in ("--background", "--desktop")]
+    app = QApplication(qt_args)
     panel = HMMVizPanel()
-    panel.show()
-    print("[HMM Viz] Panel indult — külön ablak a HMM vizualizációknak", flush=True)
-    sys.exit(app.exec_())
+
+    signal.signal(signal.SIGUSR1, _sig_show_handler)
+    signal.signal(signal.SIGUSR2, _sig_hide_handler)
+
+    def _poll_vis_signal():
+        global _pending_vis_cmd
+        cmd = _pending_vis_cmd
+        if cmd is None:
+            return
+        _pending_vis_cmd = None
+        if cmd == "show":
+            panel.showNormal()
+            panel.raise_()
+            panel.activateWindow()
+            print("[HMM Viz] Ablak megjelenítve az asztalon (SIGUSR1)", flush=True)
+        elif cmd == "hide":
+            panel.hide()
+            print("[HMM Viz] Ablak elrejtve a háttérbe (SIGUSR2)", flush=True)
+
+    _vis_timer = QTimer()
+    _vis_timer.timeout.connect(_poll_vis_signal)
+    _vis_timer.start(300)
+
+    if bg_mode:
+        print("[HMM Viz] Panel indult HÁTTÉR módban (rejtve, SIGUSR1 → megjelenítés)", flush=True)
+    else:
+        panel.show()
+        print("[HMM Viz] Panel indult — külön ablak a HMM vizualizációknak", flush=True)
+    sys.exit(app.exec())

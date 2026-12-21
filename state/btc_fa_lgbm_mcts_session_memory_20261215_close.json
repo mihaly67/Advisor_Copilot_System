@@ -1,0 +1,97 @@
+{
+  "schema_version": "1.1",
+  "closed_at_cet": "2026-12-15T15:55:00+01:00",
+  "instrument": "BTCUSD",
+  "decision": "SAVE_FULL_MEMORY_AND_CONTINUE_NEXT_SESSION",
+  "handoff_markdown": "/data/LGBM_copilot/state/session_20261215_1555_btcusd_offensive_deep_l2_4col_dom_sacrifice_handoff.md",
+  "previous_handoff_markdown": "/data/LGBM_copilot/state/session_20261214_2025_btcusd_overnight_forensics_offensive_blueprint_handoff.md",
+  "implemented_milestones_20261215": [
+    "4-point offensive upgrade: BLITZ_TREND global trend filter + BLITZ_TREND_CLEAN, BLITZ_RAID + immediate broker SL_SHIELD_BE, +$3/+$8/+$18 tiered peak trailing (+ lot/ATR-scaled T1_AMBUSH), 62d Dual-Head Fa-LGBM + 30d Deep-L2 Pure-TCN (180s/300s + Anti-Trap Veto)",
+    "Live 3-exchange Deep-L2 dom_ladder (5 ASK + 5 BID bands + top-3 $10 whale walls) + 12s wall-pull Deception Radar + 5m flicker tracker",
+    "Multi-unit pilot support (2-3 staggered units + absorption confirmation >= 0.65) + DISTANT_FLANK_SHIELD (>= max(2.4*ATR, $150), FLANK_HEDGE_TRAIL, bypasses MAX_PEND_CAP max 1/side) + NO_CLOSE_COUNTER",
+    "Protected raid unlock: earlier offensive SL_SHIELD_BE (max(30, 0.55*ATR), +$0.28), 8s raid cooldown behind BE-protected Leg 1, smarter AMBUSH_PULL (max(28, 0.65*ATR) normal vs max(12, 0.30*ATR) shock), emergency BAIT_FILL_CUT (-$1.20 / -$0.55) & BAIT_FILL_EXIT (+$0.35)",
+    "SACRIFICE_DETACHED doctrine (BtcFlankDefenseUnit): bot-only, recovery guard, eff_pnl <= -$2.20/0.01 via wing_funded_sac / relocated_struct_sac / extreme_detached_sac",
+    "UI enrichment across all 3 live windows: advisor_window.py (4-column no-scroll 1580x850 + 4 live analysis cards + header result pill), copilot_panel.py (lbl_account_hud under header), tv_chart_standalone.py (_render_account_row2 BAL/EQ/Float/Sess/Bank/Poz/W-L + Commander HUD)"
+  ],
+  "verified_benchmarks_20261215": {
+    "unit_tests": {
+      "file": "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/test_offensive_upgrade_btc.py",
+      "status": "14/14 PASS (test_1..test_14)"
+    },
+    "blind_oos_through_1518_cet": {
+      "UNSEEN_0736_NOW": {
+        "pre_session_baseline": {"pnl": -15.45, "dd": 24.72, "worst": -9.94},
+        "pre_sacrifice_baseline": {"pnl": -9.87, "dd": 21.30, "radj": -0.46, "win_rate": 56.4, "worst": -3.54, "trades": 117},
+        "with_sacrifice_detached": {"pnl": -8.07, "dd": 20.44, "radj": -0.39, "win_rate": 59.3, "worst": -3.33, "trades": 123, "sac_triggers": 3}
+      },
+      "LIVE_1250_NOW": {
+        "through_1430_raid_unlock": {"base_pnl": 0.68, "new_pnl": 3.32, "dd": 5.82, "radj": 0.57, "win_rate": 68.1, "pyramid_legs": "L2=2,L3=2,L4=1"},
+        "through_1518_crash": {"base_pnl": -7.28, "new_pnl": -7.28, "dd": 11.44, "win_rate": 62.8, "sac_triggers": 0}
+      },
+      "W1_deep_l2_ab_1040_1518": {
+        "A_pre_deep_l2": {"pnl": -28.00, "dd": 31.62, "win_rate": 50.4},
+        "B2_full_deep_l2": {"pnl": -12.27, "dd": 13.94, "win_rate": 55.6, "rr": 0.59, "worst": -3.16},
+        "promote_nn_ob_use_in_decisions": true
+      }
+    },
+    "offscreen_ui_checks": {
+      "advisor_window_1580x850": "PASS (BTCUSD 4 cols & XAUUSD 3 cols all vmax=0, hmax=0)",
+      "copilot_panel_640x760": "PASS (free_y=+9px, lbl_account_hud=482x27, trading_enabled preserved)"
+    }
+  },
+  "live_snapshot_1553_cet": {
+    "telemetry": {
+      "balance": 3158187.16,
+      "equity": 3158186.66,
+      "open_pos": 4,
+      "buy_count": 3,
+      "sell_count": 1,
+      "buy_pl": -1.37,
+      "sell_pl": 0.87,
+      "net_pl": -0.50,
+      "session_pl": 6466.42,
+      "win_loss": "359W/18L",
+      "playbook": "CANNAE_FLANK",
+      "mode": "AUTONOMOUS_CMD"
+    },
+    "running_pids": {
+      "btc_nsa_sigint_orderbook_fa_lgbm_mcts": 704896,
+      "smc_live_trader": 1136423,
+      "advisor_window": 1051671,
+      "copilot_panel": 1051649,
+      "tv_chart_standalone": 1051247,
+      "tv_chart_runner": 390898,
+      "trading_panel_merkava": 391443
+    },
+    "backups_created": [
+      "*.bak_20261215_pre_col4_support",
+      "*.bak_20261215_pre_ambush_shield_trail",
+      "*.bak_20261215_pre_raid_unlock",
+      "*.bak_20261215_pre_col_analytics",
+      "*.bak_20261215_pre_acct_hud",
+      "*.bak_20261215_pre_header_pnl",
+      "*.bak_20261215_pre_sacrifice_detached"
+    ]
+  },
+  "next_session_roadmap": [
+    {
+      "priority": 1,
+      "task": "Merkava Control Panel UI: replace all grid/spinbox up-down arrows with horizontal side-by-side '-' and '+' buttons, then resume live observation",
+      "target_files": [
+        "/data/LGBM_copilot/src/trading_panel/control_panel.py",
+        "/data/LGBM_copilot/src/trading_panel/positions_window.py",
+        "/data/LGBM_copilot/src/trading_panel/breeze_theme.py"
+      ]
+    },
+    {
+      "priority": 2,
+      "task": "Multi-wave live MARKET strike series + higher pressure pending scaling + strict flank/SL/sacrifice protection, strictly gated on Blind OOS",
+      "diagnosis": "Commander still lacks multi-wave live MARKET strike series execution and under pressure places too few pendings; must press with staggered live MARKET waves + scaled pressure pendings while keeping BE-SL, DISTANT_FLANK_SHIELD, and SACRIFICE_DETACHED active.",
+      "target_files": [
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l2_commander_fa_lgbm_mcts.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l3_tactical_mcts_fa_lgbm.py",
+        "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_l4_units_exec_fa_lgbm_mcts.py"
+      ]
+    }
+  ]
+}

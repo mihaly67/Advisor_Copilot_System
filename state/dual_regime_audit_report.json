@@ -1,0 +1,383 @@
+{
+  "switcher_cfg": {
+    "enter_thr": 0.58,
+    "exit_thr": 0.2,
+    "min_hold_sec": 60
+  },
+  "corr_audit": {
+    "QUIET_NIGHT_CHOP": {
+      "SMC_Box_Pos (reversion)": {
+        "corr_60s": 0.0191,
+        "corr_180s": 0.0395
+      },
+      "SMC_Bias": {
+        "corr_60s": 0.0673,
+        "corr_180s": 0.0861
+      },
+      "SMC_Polars": {
+        "corr_60s": 0.008,
+        "corr_180s": 0.0252
+      },
+      "Chart_State": {
+        "corr_60s": 0.0549,
+        "corr_180s": 0.0763
+      },
+      "SMC_Sweep": {
+        "corr_60s": -0.0225,
+        "corr_180s": -0.0529
+      },
+      "TRA_TCN_Edge": {
+        "corr_60s": 0.0369,
+        "corr_180s": 0.0639
+      },
+      "TRA_TCN_Votes": {
+        "corr_60s": 0.0175,
+        "corr_180s": 0.0319
+      },
+      "TRA_TCN_Fast_1m2m": {
+        "corr_60s": 0.0406,
+        "corr_180s": 0.0871
+      },
+      "MTF_Drift_M5_30": {
+        "corr_60s": -0.0046,
+        "corr_180s": -0.0155
+      },
+      "ZeroLag_DeltaForce": {
+        "corr_60s": 0.0053,
+        "corr_180s": 0.0332
+      },
+      "ZeroLag_Pulse": {
+        "corr_60s": -0.0211,
+        "corr_180s": 0.023
+      },
+      "ZeroLag_MFI3": {
+        "corr_60s": 0.0458,
+        "corr_180s": 0.0696
+      },
+      "ZeroLag_MACD36": {
+        "corr_60s": 0.0187,
+        "corr_180s": 0.037
+      }
+    },
+    "QUIET_PRE_POST": {
+      "SMC_Box_Pos (reversion)": {
+        "corr_60s": 0.0335,
+        "corr_180s": 0.0879
+      },
+      "SMC_Bias": {
+        "corr_60s": 0.06,
+        "corr_180s": 0.0044
+      },
+      "SMC_Polars": {
+        "corr_60s": -0.0565,
+        "corr_180s": -0.1507
+      },
+      "Chart_State": {
+        "corr_60s": 0.0839,
+        "corr_180s": 0.0134
+      },
+      "SMC_Sweep": {
+        "corr_60s": 0.0478,
+        "corr_180s": 0.0993
+      },
+      "TRA_TCN_Edge": {
+        "corr_60s": 0.1002,
+        "corr_180s": -0.0251
+      },
+      "TRA_TCN_Votes": {
+        "corr_60s": -0.0033,
+        "corr_180s": -0.1746
+      },
+      "TRA_TCN_Fast_1m2m": {
+        "corr_60s": 0.0588,
+        "corr_180s": -0.0769
+      },
+      "MTF_Drift_M5_30": {
+        "corr_60s": -0.1061,
+        "corr_180s": -0.2195
+      },
+      "ZeroLag_DeltaForce": {
+        "corr_60s": 0.1061,
+        "corr_180s": 0.0779
+      },
+      "ZeroLag_Pulse": {
+        "corr_60s": 0.0609,
+        "corr_180s": 0.0261
+      },
+      "ZeroLag_MFI3": {
+        "corr_60s": 0.0544,
+        "corr_180s": -0.0144
+      },
+      "ZeroLag_MACD36": {
+        "corr_60s": 0.0155,
+        "corr_180s": -0.0384
+      }
+    },
+    "CRASH_AND_MONSTER_RALLY": {
+      "SMC_Box_Pos (reversion)": {
+        "corr_60s": -0.0497,
+        "corr_180s": -0.0254
+      },
+      "SMC_Bias": {
+        "corr_60s": 0.0491,
+        "corr_180s": 0.1343
+      },
+      "SMC_Polars": {
+        "corr_60s": 0.0172,
+        "corr_180s": 0.0292
+      },
+      "Chart_State": {
+        "corr_60s": 0.0486,
+        "corr_180s": 0.1351
+      },
+      "SMC_Sweep": {
+        "corr_60s": -0.1641,
+        "corr_180s": -0.305
+      },
+      "TRA_TCN_Edge": {
+        "corr_60s": 0.0444,
+        "corr_180s": 0.0805
+      },
+      "TRA_TCN_Votes": {
+        "corr_60s": 0.0132,
+        "corr_180s": 0.0562
+      },
+      "TRA_TCN_Fast_1m2m": {
+        "corr_60s": 0.0547,
+        "corr_180s": 0.0772
+      },
+      "MTF_Drift_M5_30": {
+        "corr_60s": -0.0086,
+        "corr_180s": -0.0018
+      },
+      "ZeroLag_DeltaForce": {
+        "corr_60s": 0.0593,
+        "corr_180s": -0.0278
+      },
+      "ZeroLag_Pulse": {
+        "corr_60s": 0.0445,
+        "corr_180s": 0.023
+      },
+      "ZeroLag_MFI3": {
+        "corr_60s": 0.0474,
+        "corr_180s": 0.0774
+      },
+      "ZeroLag_MACD36": {
+        "corr_60s": 0.13,
+        "corr_180s": 0.2165
+      }
+    }
+  },
+  "segments": {
+    "1_NIGHT_OOS (02:30-06:30)": {
+      "BOX_ONLY": {
+        "pnl": 36.71,
+        "max_dd": 5.39,
+        "trades": 31,
+        "wr": 77.4,
+        "pf": 3.48,
+        "early_cuts": 5,
+        "arena_resets": 0
+      },
+      "RALLY_ONLY": {
+        "pnl": 25.35,
+        "max_dd": 19.39,
+        "trades": 43,
+        "wr": 69.8,
+        "pf": 1.64,
+        "early_cuts": 10,
+        "arena_resets": 0
+      },
+      "DUAL_SWITCHED": {
+        "pnl": 36.71,
+        "max_dd": 5.39,
+        "trades": 31,
+        "wr": 77.4,
+        "pf": 3.48,
+        "early_cuts": 5,
+        "arena_resets": 0
+      },
+      "rally_active_pct": 0.0
+    },
+    "2_EVENING_QUIET (18:25-20:55)": {
+      "BOX_ONLY": {
+        "pnl": -0.6,
+        "max_dd": 8.98,
+        "trades": 10,
+        "wr": 60.0,
+        "pf": 0.94,
+        "early_cuts": 4,
+        "arena_resets": 0
+      },
+      "RALLY_ONLY": {
+        "pnl": -22.46,
+        "max_dd": 26.76,
+        "trades": 28,
+        "wr": 42.9,
+        "pf": 0.46,
+        "early_cuts": 15,
+        "arena_resets": 0
+      },
+      "DUAL_SWITCHED": {
+        "pnl": -0.6,
+        "max_dd": 8.98,
+        "trades": 10,
+        "wr": 60.0,
+        "pf": 0.94,
+        "early_cuts": 4,
+        "arena_resets": 0
+      },
+      "rally_active_pct": 0.0
+    },
+    "3_CRASH_IGNITE (20:55-22:05)": {
+      "BOX_ONLY": {
+        "pnl": -26.12,
+        "max_dd": 42.36,
+        "trades": 10,
+        "wr": 60.0,
+        "pf": 0.43,
+        "early_cuts": 0,
+        "arena_resets": 2
+      },
+      "RALLY_ONLY": {
+        "pnl": 78.61,
+        "max_dd": 16.76,
+        "trades": 45,
+        "wr": 86.7,
+        "pf": 4.34,
+        "early_cuts": 2,
+        "arena_resets": 1
+      },
+      "DUAL_SWITCHED": {
+        "pnl": 43.27,
+        "max_dd": 45.95,
+        "trades": 49,
+        "wr": 81.6,
+        "pf": 1.69,
+        "early_cuts": 1,
+        "arena_resets": 3
+      },
+      "rally_active_pct": 91.4
+    },
+    "4_MONSTER_RALLY_OOS (22:05-23:20)": {
+      "BOX_ONLY": {
+        "pnl": 5.57,
+        "max_dd": 11.36,
+        "trades": 12,
+        "wr": 66.7,
+        "pf": 1.36,
+        "early_cuts": 3,
+        "arena_resets": 0
+      },
+      "RALLY_ONLY": {
+        "pnl": 56.58,
+        "max_dd": 12.64,
+        "trades": 44,
+        "wr": 72.7,
+        "pf": 2.26,
+        "early_cuts": 9,
+        "arena_resets": 0
+      },
+      "DUAL_SWITCHED": {
+        "pnl": 56.58,
+        "max_dd": 12.64,
+        "trades": 44,
+        "wr": 72.7,
+        "pf": 2.26,
+        "early_cuts": 9,
+        "arena_resets": 0
+      },
+      "rally_active_pct": 100.0
+    },
+    "5_POST_FLAT_OOS (23:20-23:31)": {
+      "BOX_ONLY": {
+        "pnl": 0.0,
+        "max_dd": 0.0,
+        "trades": 0,
+        "wr": 0.0,
+        "pf": 0.0,
+        "early_cuts": 0,
+        "arena_resets": 0
+      },
+      "RALLY_ONLY": {
+        "pnl": -0.57,
+        "max_dd": 8.05,
+        "trades": 5,
+        "wr": 60.0,
+        "pf": 0.88,
+        "early_cuts": 1,
+        "arena_resets": 0
+      },
+      "DUAL_SWITCHED": {
+        "pnl": -0.57,
+        "max_dd": 8.05,
+        "trades": 5,
+        "wr": 60.0,
+        "pf": 0.88,
+        "early_cuts": 1,
+        "arena_resets": 0
+      },
+      "rally_active_pct": 87.3
+    },
+    "6_FULL_DEC09_COMPOSITE (5h)": {
+      "BOX_ONLY": {
+        "pnl": -32.02,
+        "max_dd": 65.79,
+        "trades": 33,
+        "wr": 57.6,
+        "pf": 0.65,
+        "early_cuts": 9,
+        "arena_resets": 2
+      },
+      "RALLY_ONLY": {
+        "pnl": 51.32,
+        "max_dd": 30.61,
+        "trades": 109,
+        "wr": 68.8,
+        "pf": 1.37,
+        "early_cuts": 29,
+        "arena_resets": 2
+      },
+      "DUAL_SWITCHED": {
+        "pnl": 25.73,
+        "max_dd": 65.79,
+        "trades": 97,
+        "wr": 71.1,
+        "pf": 1.16,
+        "early_cuts": 19,
+        "arena_resets": 3
+      },
+      "rally_active_pct": 49.8
+    },
+    "7_FULL_14H_ALL (Dec8-9)": {
+      "BOX_ONLY": {
+        "pnl": 0.3,
+        "max_dd": 65.79,
+        "trades": 93,
+        "wr": 64.5,
+        "pf": 1.0,
+        "early_cuts": 27,
+        "arena_resets": 2
+      },
+      "RALLY_ONLY": {
+        "pnl": 87.55,
+        "max_dd": 30.61,
+        "trades": 201,
+        "wr": 67.7,
+        "pf": 1.38,
+        "early_cuts": 58,
+        "arena_resets": 2
+      },
+      "DUAL_SWITCHED": {
+        "pnl": 58.05,
+        "max_dd": 65.79,
+        "trades": 157,
+        "wr": 70.1,
+        "pf": 1.28,
+        "early_cuts": 37,
+        "arena_resets": 3
+      },
+      "rally_active_pct": 17.7
+    }
+  }
+}

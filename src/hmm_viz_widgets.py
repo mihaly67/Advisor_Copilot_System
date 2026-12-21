@@ -16,9 +16,10 @@ WIDGET-EK (fokozatos fejlesztés):
   SankeyWidget         — Sankey átmenet + Gauss 3D (Tab 4, jövő)
 """
 import numpy as np
-from PyQt5.QtWidgets import QWidget
-from PyQt5.QtCore import Qt, QTimer, QRectF, QPointF
-from PyQt5.QtGui import (QPainter, QColor, QPen, QBrush, QFont, QPainterPath,
+import pyqtgraph as pg
+from PyQt6.QtWidgets import QWidget, QScrollArea
+from PyQt6.QtCore import Qt, QTimer, QRectF, QPointF
+from PyQt6.QtGui import (QPainter, QColor, QPen, QBrush, QFont, QPainterPath,
                            QRadialGradient, QLinearGradient, QPolygonF)
 
 # ─── ÁLLAPOT KONFIG (XAUUSD/BTCUSD azonos — 6 állapot, bear→bull skála) ───
@@ -31,6 +32,24 @@ STATE_ORDER = [5, 1, 4, 0, 3, 2]
 STATE_COLORS = ['#ff4444', '#ff8844', '#888888', '#aaaaaa', '#44ff88', '#00ff44']
 # bull_score: rang i → -1 (bear) ... +1 (bull), a dq/dt vektor vetítéséhez
 BULL_SCORE = [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0]
+
+# --- Teljesítmény-optimalizált gyorsítótár (Zéró GC mikrolag) ---
+_BRUSH_CACHE = {}
+
+def _get_cached_brush(rang, conf):
+    alpha_lvl = int(max(0.3, min(1.0, float(conf))) * 10) * 25
+    key = (int(rang), alpha_lvl)
+    if key not in _BRUSH_CACHE:
+        c = QColor(STATE_COLORS[rang])
+        c.setAlpha(min(255, alpha_lvl))
+        _BRUSH_CACHE[key] = pg.mkBrush(c)
+    return _BRUSH_CACHE[key]
+
+_WHITE_PEN_1PX = pg.mkPen('#ffffff', width=1.0)
+_BUILD_BRUSH_CONST = pg.mkBrush('#00ff88')
+_DISS_BRUSH_CONST = pg.mkBrush('#ff8800')
+_TRAP_BRUSH_CONST = pg.mkBrush('#ff0000')
+_TRAP_PEN_CONST = pg.mkPen('#ffff00', width=1.5)
 
 
 def _viterbi_to_rang(viterbi_idx):
@@ -99,7 +118,7 @@ class PosteriorCircleWidget(QWidget):
     def paintEvent(self, event):
         """Fő rajzolás — háttér + TRAP keret + kördiagram + vektor + címkék."""
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         cx, cy = w / 2, h / 2
         radius = min(w, h) * 0.38  # sugár a kördiagramhoz
@@ -112,7 +131,7 @@ class PosteriorCircleWidget(QWidget):
             pulse = 0.5 + 0.5 * np.sin(self._pulse_phase)
             trap_alpha = int(120 + 100 * pulse)
             painter.setPen(QPen(QColor(255, 0, 0, trap_alpha), 4))
-            painter.setBrush(Qt.NoBrush)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(self.rect().adjusted(2, 2, -2, -2))
 
         # 3. Kördiagram szektorok
@@ -187,7 +206,7 @@ class PosteriorCircleWidget(QWidget):
             color = QColor('#66ccff')
             pen_width = 2.5
         # Nyíl rajzolása
-        painter.setPen(QPen(color, pen_width, Qt.SolidLine, Qt.RoundCap))
+        painter.setPen(QPen(color, pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         end_x, end_y = cx + dx, cy + dy
         painter.drawLine(QPointF(cx, cy), QPointF(end_x, end_y))
         # Nyílhegy (háromszög)
@@ -201,7 +220,7 @@ class PosteriorCircleWidget(QWidget):
                           end_y - head_size * np.sin(angle + 0.5))
         head_path.closeSubpath()
         painter.setBrush(QBrush(color))
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.drawPath(head_path)
 
     def _draw_labels(self, painter, cx, cy, radius):
@@ -221,10 +240,10 @@ class PosteriorCircleWidget(QWidget):
             color = QColor(STATE_COLORS[rang])
             if viterbi_idx == self._curr_state:
                 color = color.lighter(140)
-                font_size, weight = 11, QFont.Bold
+                font_size, weight = 11, QFont.Weight.Bold
             else:
                 color = color.darker(180)
-                font_size, weight = 9, QFont.Normal
+                font_size, weight = 9, QFont.Weight.Normal
             painter.setFont(QFont('DejaVu Sans', font_size, weight))
             painter.setPen(QPen(color))
             painter.drawText(QPointF(lx - 40, ly + 4),
@@ -239,16 +258,16 @@ class PosteriorCircleWidget(QWidget):
         # 3. Központi label: állapot név + valószínűség
         curr_rang = _viterbi_to_rang(self._curr_state)
         curr_color = QColor(STATE_COLORS[curr_rang])
-        painter.setFont(QFont('DejaVu Sans', 14, QFont.Bold))
+        painter.setFont(QFont('DejaVu Sans', 14, QFont.Weight.Bold))
         painter.setPen(QPen(curr_color))
         painter.drawText(QRectF(cx - inner_r, cy - inner_r - 5,
                                   2 * inner_r, 20),
-                          Qt.AlignCenter, self._curr_state_name)
-        painter.setFont(QFont('DejaVu Sans', 12, QFont.Bold))
+                          Qt.AlignmentFlag.AlignCenter, self._curr_state_name)
+        painter.setFont(QFont('DejaVu Sans', 12, QFont.Weight.Bold))
         painter.setPen(QPen(QColor('#ffffff')))
         painter.drawText(QRectF(cx - inner_r, cy + 5,
                                   2 * inner_r, 20),
-                          Qt.AlignCenter, f"{self._state_confidence*100:.0f}%")
+                          Qt.AlignmentFlag.AlignCenter, f"{self._state_confidence*100:.0f}%")
 
         # 4. Build/Dissolving/TRAP indicator (kisebb, a név alatt)
         indicator = ''
@@ -263,17 +282,20 @@ class PosteriorCircleWidget(QWidget):
             indicator = '⬇DISS'
             ind_color = QColor('#ff8800')
         if indicator:
-            painter.setFont(QFont('DejaVu Sans', 9, QFont.Bold))
+            painter.setFont(QFont('DejaVu Sans', 9, QFont.Weight.Bold))
             painter.setPen(QPen(ind_color))
             painter.drawText(QRectF(cx - inner_r, cy + 24,
                                       2 * inner_r, 16),
-                              Qt.AlignCenter, indicator)
+                              Qt.AlignmentFlag.AlignCenter, indicator)
 
 
 # ─── pyqtgraph alapú görbe widget-ek (Tab 3 — entrópia/KL/surprise + kaszkád) ───
+import os
+os.environ.setdefault('PYQTGRAPH_QT_LIB', 'PyQt6')   # pyqtgraph → PyQt6 binding
 import pyqtgraph as pg
 from collections import deque
-from PyQt5.QtWidgets import QVBoxLayout, QLabel
+from PyQt6.QtWidgets import (QVBoxLayout, QLabel, QTabWidget,
+                              QSplitter, QScrollArea, QSizePolicy)
 
 
 class EntropyKLWidget(QWidget):
@@ -296,9 +318,8 @@ class EntropyKLWidget(QWidget):
     Hold-mode: a panel csak valódi HMM frissítésnél hívja set_data-t.
     """
     BUF_SIZE = 200
-    H_THRESHOLD = 0.70
-    KL_THRESHOLD = 0.50
-    S_THRESHOLD = 0.50
+    # Küszöbök instrument-adaptívak: detector baseline (ZMQ) + rolling buffer statisztika.
+    # Lásd _update_adaptive_thresholds(). Régi statikus H/KL/S_THRESHOLD konstansok eltávolítva.
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -312,6 +333,18 @@ class EntropyKLWidget(QWidget):
         self._osc = deque(maxlen=self.BUF_SIZE)
         self._level = 'normal'
         self._anomaly_score = 0.0
+        # Detector-side baseline thresholds (ZMQ-ből — instrument-adaptív, H(π*) alapján kalibrált)
+        self._kl_warn_det = 1.0
+        self._kl_crit_det = 2.0
+        self._s_warn_det = 0.5
+        self._s_crit_det = 1.0
+        self._h_warn_det = 0.70
+        # Effektív küszöbök = max(detector, adaptive) — _refresh-ben számolva
+        self._kl_warn_eff = 0.50
+        self._kl_crit_eff = 1.00
+        self._s_warn_eff = 0.50
+        self._s_crit_eff = 1.00
+        self._h_warn_eff = 0.70
         pg.setConfigOptions(antialias=True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -319,84 +352,173 @@ class EntropyKLWidget(QWidget):
         # === FELSŐ plot — H/KL/S görbék ===
         self._plot1 = pg.PlotWidget(background='#0d0d0d')
         self._plot1.showGrid(x=True, y=True, alpha=0.15)
-        self._plot1.setLabel('left', 'Érték [0..1]')
+        self._plot1.setLabel('left', 'Normalizált érték [0..1]')
         self._plot1.setLabel('bottom', 'HMM frissítés sorszáma')
-        self._plot1.setTitle('Posterior entrópia H(t) + KL + Surprise',
+        self._plot1.setTitle('Posterior entrópia H(t) + KL + Surprise [0..1 skála]',
                               color='#00d2ff', size='10pt')
         self._plot1.addLegend(offset=(10, 10))
         self._H_curve = self._plot1.plot(pen=pg.mkPen('#ffcc00', width=2),
                                           name='H (entrópia/bizonytalanság)')
         self._KL_curve = self._plot1.plot(pen=pg.mkPen('#ff4444', width=2),
-                                           name='KL (normától eltérés)')
+                                           name='KL / KL_crit (normától eltérés)')
         self._S_curve = self._plot1.plot(pen=pg.mkPen('#66ccff', width=2),
-                                          name='S (Bayesian surprise)')
-        self._plot1.addItem(pg.InfiniteLine(pos=self.H_THRESHOLD, angle=0,
-                                            pen=pg.mkPen('#ffcc00', style=Qt.DashLine, width=1)))
-        self._plot1.addItem(pg.InfiniteLine(pos=self.KL_THRESHOLD, angle=0,
-                                            pen=pg.mkPen('#ff4444', style=Qt.DashLine, width=1)))
-        self._plot1.setYRange(0, 1.05)
+                                          name='S / S_crit (Bayesian surprise)')
+        # Küszöbvonalak (InfiniteLine — adaptív pozíció, stored ref a dinamikus frissítéshez)
+        self._h_line = pg.InfiniteLine(pos=self._h_warn_eff, angle=0,
+            pen=pg.mkPen('#ffcc00', style=Qt.PenStyle.DashLine, width=1),
+            label=f'H WARN {self._h_warn_eff:.2f}',
+            labelOpts={'position': 0.02, 'color': '#ffcc00', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._kl_line = pg.InfiniteLine(pos=self._kl_warn_eff, angle=0,
+            pen=pg.mkPen('#ff4444', style=Qt.PenStyle.DashLine, width=1),
+            label=f'KL WARN {self._kl_warn_eff:.2f}',
+            labelOpts={'position': 0.02, 'color': '#ff4444', 'fill': '#330000',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._s_line = pg.InfiniteLine(pos=self._s_warn_eff, angle=0,
+            pen=pg.mkPen('#66ccff', style=Qt.PenStyle.DashLine, width=1),
+            label=f'S WARN {self._s_warn_eff:.2f}',
+            labelOpts={'position': 0.02, 'color': '#66ccff', 'fill': '#001133',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot1.addItem(self._h_line)
+        self._plot1.addItem(self._kl_line)
+        self._plot1.addItem(self._s_line)
+        # Y-range adaptív (KL > 1 is lehet — lásd _refresh)
         layout.addWidget(self._plot1, stretch=3)
         # === ALSÓ plot — anomaly kaszkád (LL/Trans/Osc komponensek) ===
         self._plot2 = pg.PlotWidget(background='#0d0d0d')
         self._plot2.showGrid(x=True, y=True, alpha=0.15)
-        self._plot2.setLabel('left', 'Komponens [0..1]')
+        self._plot2.setLabel('left', 'Folyamat minőség & stabilitás [0..1]')
         self._plot2.setLabel('bottom', 'HMM frissítés sorszáma')
-        self._plot2.setTitle('Anomaly kaszkád — LL / Trans / Osc',
+        self._plot2.setTitle('Process Dinamika & Kaszkád — LL Quality / Trans / Osc',
                               color='#00d2ff', size='10pt')
         self._plot2.addLegend(offset=(10, 10))
         self._ll_curve = self._plot2.plot(pen=pg.mkPen('#44ff88', width=2),
-                                          name='LL (log-likelihood meglepetés)')
+                                          name='LL illeszkedés (minta minőség)')
         self._trans_curve = self._plot2.plot(pen=pg.mkPen('#66ccff', width=2),
-                                              name='Trans (átmenet ritkasága)')
+                                              name='Trans stabilitás (A_ii persistence)')
         self._osc_curve = self._plot2.plot(pen=pg.mkPen('#aa44ff', width=2),
-                                            name='Osc (oszcilláció)')
+                                            name='Process simaság (1-choppy)')
         self._plot2.setYRange(0, 1.05)
         layout.addWidget(self._plot2, stretch=2)
         # === Info label (aktuális értékek, preattentív színkódolás) ===
         self._info = QLabel('⏳ Várakozás ZMQ adatra...')
-        self._info.setTextFormat(Qt.RichText)
+        self._info.setTextFormat(Qt.TextFormat.RichText)
         self._info.setStyleSheet(
             'color: #66ccff; font-size: 12px; font-weight: bold; padding: 6px 10px; '
             'background-color: #111122; border: 1px solid #3366aa; border-radius: 4px;')
         layout.addWidget(self._info)
 
-    def set_data(self, H, KL, S, score_ll, score_trans, score_osc,
-                  anomaly_score=0.0, anomaly_level='normal'):
+    def set_data(self, H, KL, S, score_ll=0.0, score_trans=0.0, score_osc=0.0,
+                 anomaly_score=0.0, anomaly_level='normal',
+                 kl_warning=None, kl_critical=None,
+                 s_warning=None, s_critical=None, h_warning=None,
+                 ll_quality=None, trans_prob=None, osc_smooth=None):
         """Adat frissítése a ZMQ üzenetből (1 valódi HMM frissítés = 1 hívás).
 
         A panel csak `not is_no_pred` esetén hívja — no-prediction tick-eknél nem
         appendálunk (különben a görbe "felfújjuk" azonos értékekkel).
+        A kl_warning/critical, s_warning/critical, h_warning a detector-ból jön
+        (instrument-adaptív baseline, H(π*) alapján kalibrált) — a widget ebből +
+        rolling buffer statisztikából számolja az effektív küszöböt.
         """
         self._H.append(float(H))
         self._KL.append(float(KL))
-        self._S.append(float(S))
-        self._ll.append(float(score_ll))
-        self._trans.append(float(score_trans))
-        self._osc.append(float(score_osc))
+        self._S.append(min(4.0, float(S)))
+
+        # Minőségi és stabilitási folyamatgörbék a kaszkád plotra (mindig aktív, görbét rajzoló komponensek)
+        val_ll = float(ll_quality) if ll_quality is not None else (float(score_ll) if score_ll > 0 else 0.75)
+        val_tr = float(trans_prob) if trans_prob is not None else (float(score_trans) if score_trans > 0 else 0.90)
+        val_osc = float(osc_smooth) if osc_smooth is not None else max(0.0, 1.0 - float(score_osc))
+
+        self._ll.append(val_ll)
+        self._trans.append(val_tr)
+        self._osc.append(val_osc)
         self._anomaly_score = float(anomaly_score)
         self._level = anomaly_level or 'normal'
+        # Detector baseline küszöbök frissítése (instrument-adaptív)
+        if kl_warning is not None: self._kl_warn_det = float(kl_warning)
+        if kl_critical is not None: self._kl_crit_det = float(kl_critical)
+        if s_warning is not None: self._s_warn_det = float(s_warning)
+        if s_critical is not None: self._s_crit_det = float(s_critical)
+        if h_warning is not None: self._h_warn_det = float(h_warning)
         self._refresh()
 
+    def _update_adaptive_thresholds(self):
+        """Adaptív küszöbök: detector baseline + rolling buffer statisztika.
+
+        A detector a modell transmat_-éből kalibrálja a baseline-t (H(π*) alapján).
+        A widget a tényleges adatokból finomít: mean + 1*std = WARN, mean + 2*std = CRIT.
+        Effektív = max(detector, adaptive) — sosem alacsonyabb a detector baseline-nál.
+        Ez megoldja hogy a KL küszöb (korábban fix 0.50) mindig alacsonyabb legyen
+        a tényleges értékeknél — most H(π*) ≈ 1.3-1.7 BTCUSD-nél, ami reális.
+        """
+        n = len(self._KL)
+        if n >= 30:
+            kl_a = np.array(self._KL); s_a = np.array(self._S); h_a = np.array(self._H)
+            kl_m, kl_s = float(kl_a.mean()), float(kl_a.std())
+            s_m, s_s = float(s_a.mean()), float(s_a.std())
+            h_m, h_s = float(h_a.mean()), float(h_a.std())
+            kl_w_a = kl_m + kl_s if kl_s > 1e-9 else kl_m
+            kl_c_a = kl_m + 2 * kl_s if kl_s > 1e-9 else kl_m * 1.5
+            s_w_a = s_m + s_s if s_s > 1e-9 else s_m
+            s_c_a = s_m + 2 * s_s if s_s > 1e-9 else s_m * 1.5
+            h_w_a = min(0.95, h_m + h_s) if h_s > 1e-9 else 0.70
+        else:
+            kl_w_a = kl_c_a = s_w_a = s_c_a = h_w_a = 0.0
+        self._kl_warn_eff = max(self._kl_warn_det, kl_w_a)
+        self._kl_crit_eff = max(self._kl_crit_det, kl_c_a)
+        self._s_warn_eff = min(2.0, max(self._s_warn_det, s_w_a))
+        self._s_crit_eff = min(3.0, max(self._s_crit_det, s_c_a))
+        self._h_warn_eff = max(self._h_warn_det, h_w_a) if h_w_a > 0 else self._h_warn_det
+        # Küszöbvonalak pozíciójának + label frissítése (normalizált 0..1 skála)
+        kl_crit = max(self._kl_crit_eff, 0.01)
+        s_crit = max(self._s_crit_eff, 0.01)
+        self._h_line.setPos(min(1.0, self._h_warn_eff))
+        self._h_line.label.setText(f'H WARN {self._h_warn_eff:.2f}')
+        self._kl_line.setPos(min(1.0, self._kl_warn_eff / kl_crit))
+        self._kl_line.label.setText(f'KL WARN {self._kl_warn_eff:.2f}')
+        self._s_line.setPos(min(1.0, self._s_warn_eff / s_crit))
+        self._s_line.label.setText(f'S WARN {self._s_warn_eff:.2f}')
+
     def _refresh(self):
-        """Görbék újrarajzolása a rolling buffer-ből."""
+        """Görbék újrarajzolása a rolling buffer-ből + adaptív küszöb/y-range frissítés."""
         n = len(self._H)
+        if n == 0:
+            return
         x = list(range(n))
-        self._H_curve.setData(x, list(self._H))
-        self._KL_curve.setData(x, list(self._KL))
-        self._S_curve.setData(x, list(self._S))
+
+        # Adaptív küszöbök frissítése (detector baseline + buffer statisztika)
+        self._update_adaptive_thresholds()
+
+        kl_crit = max(self._kl_crit_eff, 0.01)
+        s_crit = max(self._s_crit_eff, 0.01)
+
+        kl_disp = [min(1.15, max(0.0, v / kl_crit)) for v in self._KL]
+        s_disp = [min(1.15, max(0.0, v / s_crit)) for v in self._S]
+        h_disp = [min(1.15, max(0.0, v)) for v in self._H]
+
+        self._H_curve.setData(x, h_disp)
+        self._KL_curve.setData(x, kl_disp)
+        self._S_curve.setData(x, s_disp)
         self._ll_curve.setData(x, list(self._ll))
         self._trans_curve.setData(x, list(self._trans))
         self._osc_curve.setData(x, list(self._osc))
-        # Auto-scroll: az utolsó N pont mindig látható (az új adatok követik)
-        visible = min(n, 100)
+
+        # Auto-scroll: a teljes buffer (max 200 pont) látható a dinamika áttekintéséhez
+        visible = min(n, 200)
         x_min = max(0, n - visible)
         x_max = max(1, n - 1)
         self._plot1.setXRange(x_min, x_max, padding=0.02)
         self._plot2.setXRange(x_min, x_max, padding=0.02)
+
+        self._plot1.setYRange(0, 1.15, padding=0.02)
+        self._plot2.setYRange(0, 1.15, padding=0.02)
+        self._plot1.replot()
+        self._plot2.replot()
         self._update_info()
 
     def _update_info(self):
-        """Info label frissítése — preattentív színkódolás a küszöbértékek szerint."""
+        """Info label frissítése — preattentív színkódolás az adaptív küszöbértékek szerint."""
         if not self._H:
             return
         H = self._H[-1]
@@ -405,21 +527,24 @@ class EntropyKLWidget(QWidget):
         ll = self._ll[-1]
         tr = self._trans[-1]
         osc = self._osc[-1]
-        # Színek küszöb szerint (kék=ok, sárga=figyelem, piros=veszély)
-        H_col = '#ffcc00' if H > self.H_THRESHOLD else '#66ccff'
-        KL_col = '#ff4444' if KL > self.KL_THRESHOLD else '#66ccff'
-        S_col = '#ff4444' if S > self.S_THRESHOLD else '#66ccff'
+        # Színek adaptív küszöb szerint (kék=ok, sárga=figyelem, piros=veszély)
+        H_col = '#ffcc00' if H > self._h_warn_eff else '#66ccff'
+        KL_col = '#ff4444' if KL > self._kl_warn_eff else '#66ccff'
+        S_col = '#ff4444' if S > self._s_warn_eff else '#66ccff'
         # Anomália szint ikon
         lvl_emoji = {'normal': '🟢', 'warning': '🟡', 'critical': '🔴'}.get(self._level, '⚪')
         # Kaszkád dominancia (melyik komponens a legnagyobb → anomália típus)
         scores = {'LL': ll, 'Trans': tr, 'Osc': osc}
         dominant = max(scores, key=scores.get)
-        # HTML format — mind a 6 érték egy sorban
+        # HTML format — értékek + adaptív küszöb (sub) egy sorban
         self._info.setText(
             f"{lvl_emoji} "
-            f"H:<span style='color:{H_col}'>{H:.2f}</span> "
-            f"KL:<span style='color:{KL_col}'>{KL:.2f}</span> "
-            f"S:<span style='color:{S_col}'>{S:.2f}</span> "
+            f"H:<span style='color:{H_col}'>{H:.2f}</span>"
+            f"<sub style='color:#555'>/{self._h_warn_eff:.1f}</sub> "
+            f"KL:<span style='color:{KL_col}'>{KL:.2f}</span>"
+            f"<sub style='color:#555'>/{self._kl_warn_eff:.1f}</sub> "
+            f"S:<span style='color:{S_col}'>{S:.2f}</span>"
+            f"<sub style='color:#555'>/{self._s_warn_eff:.1f}</sub> "
             f"| kaszkád: "
             f"LL:<span style='color:#44ff88'>{ll:.2f}</span> "
             f"Tr:<span style='color:#66ccff'>{tr:.2f}</span> "
@@ -471,41 +596,66 @@ class TimelineWidget(QWidget):
         layout.setSpacing(2)
         # === FELSŐ plot — állapot idősor színgradiens ===
         self._plot_state = pg.PlotWidget(background='#0d0d0d')
-        self._plot_state.showGrid(x=True, y=False, alpha=0.15)
+        self._plot_state.showGrid(x=True, y=True, alpha=0.15)
         self._plot_state.setLabel('bottom', 'HMM frissítés sorszáma')
-        self._plot_state.setTitle('Állapot idősor (szín = állapot, árnyalat = konfidencia)',
+        self._plot_state.setTitle('Állapot idősor (folytonos rezsim trajektória + színkódolt pontok)',
                                     color='#00d2ff', size='10pt')
         self._plot_state.setYRange(-0.5, 5.5)
         # Y-tengely: állapot nevek (bear=0 → bull=5)
         ticks = [[(i, STATE_NAMES[i]) for i in range(6)]]
         self._plot_state.getAxis('left').setTicks(ticks)
-        # Heatmap: ImageView nem jó ide (túl nagy), helyette ScatterPlotItem cellaként
-        self._state_scatter = pg.ScatterPlotItem(size=20, pxMode=True)
+        # Folytonos állapot-trajektória görbe (összeköti az állapotváltásokat, azonnal látható menet)
+        self._state_curve = self._plot_state.plot(
+            pen=pg.mkPen('#00d2ff', width=2),
+            name='Regime trajektória')
+        # Aktuális állapot referenciaszint
+        self._state_ref_line = pg.InfiniteLine(pos=0, angle=0,
+            pen=pg.mkPen('#00ff88', width=1, style=Qt.PenStyle.DashLine),
+            label='Aktuális szint',
+            labelOpts={'position': 0.02, 'color': '#00ff88', 'fill': '#003311',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot_state.addItem(self._state_ref_line)
+        # Heatmap / cellák ScatterPlotItem-mel
+        self._state_scatter = pg.ScatterPlotItem(size=16, pxMode=True)
         self._plot_state.addItem(self._state_scatter)
-        # (háttérsávok eltávolítva — a cellák színei már mutatják az állapotokat)
         layout.addWidget(self._plot_state, stretch=3)
+
         # === KÖZÉPSŐ plot — dq/dt sebesség görbe ===
         self._plot_dq = pg.PlotWidget(background='#0d0d0d')
         self._plot_dq.showGrid(x=True, y=True, alpha=0.15)
         self._plot_dq.setLabel('left', 'dq/dt sebesség')
         self._plot_dq.setLabel('bottom', 'HMM frissítés sorszáma')
-        self._plot_dq.setTitle('dq/dt folyamat-sebesség (sárga küszöb = hirtelen)',
+        self._plot_dq.setTitle('dq/dt folyamat-sebesség (dinamikus skála + mikro-gyorsulás)',
                                  color='#00d2ff', size='10pt')
-        self._dq_curve = self._plot_dq.plot(pen=pg.mkPen('#66ccff', width=2),
-                                              name='dq_speed')
-        self._plot_dq.addItem(pg.InfiniteLine(pos=self.DQ_THRESHOLD, angle=0,
-                                                pen=pg.mkPen('#ffcc00',
-                                                               style=Qt.DashLine, width=1)))
-        self._plot_dq.setYRange(0, 0.5)
+        self._dq_curve = self._plot_dq.plot(
+            pen=pg.mkPen('#66ccff', width=2),
+            fillLevel=0,
+            brush=pg.mkBrush(102, 204, 255, 30),
+            name='dq_speed')
+        self._dq_thr_line = pg.InfiniteLine(pos=self.DQ_THRESHOLD, angle=0,
+            pen=pg.mkPen('#ffcc00', style=Qt.PenStyle.DashLine, width=1),
+            label='Hirtelen ugrás küszöb',
+            labelOpts={'position': 0.02, 'color': '#ffcc00', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot_dq.addItem(self._dq_thr_line)
+        self._plot_dq.setYRange(0, 0.05)
         layout.addWidget(self._plot_dq, stretch=2)
-        # === ALSÓ plot — BUILD/DISS/TRAP jelölők ===
+
+        # === ALSÓ plot — BUILD/DISS/TRAP folyamat impulzus & jelölők ===
         self._plot_markers = pg.PlotWidget(background='#0d0d0d')
-        self._plot_markers.showGrid(x=True, y=False, alpha=0.15)
+        self._plot_markers.showGrid(x=True, y=True, alpha=0.15)
+        self._plot_markers.setLabel('left', 'impulzus [-1, +1]')
         self._plot_markers.setLabel('bottom', 'HMM frissítés sorszáma')
-        self._plot_markers.setTitle('Folyamat-irány jelölők (zöld=BUILD, narancs=DISS, piros=TRAP)',
+        self._plot_markers.setTitle('Folyamat-irány impulzus (zöld=BUILD, narancs=DISS, piros=TRAP)',
                                        color='#00d2ff', size='10pt')
-        self._plot_markers.setYRange(-1, 1)
-        self._plot_markers.getAxis('left').setStyle(showValues=False)
+        self._zero_impulse_line = pg.InfiniteLine(pos=0, angle=0,
+            pen=pg.mkPen('#444444', width=1, style=Qt.PenStyle.DashLine))
+        self._plot_markers.addItem(self._zero_impulse_line)
+        self._impulse_curve = self._plot_markers.plot(
+            pen=pg.mkPen('#00d2ff', width=1.5),
+            fillLevel=0,
+            brush=pg.mkBrush(0, 210, 255, 35))
+        self._plot_markers.setYRange(-1.2, 1.2)
         # ScatterPlotItem a jelölőknek (később set_data-ban töltjük)
         self._build_scatter = pg.ScatterPlotItem(size=15, pxMode=True, symbol='t1')  # felfelé háromszög
         self._diss_scatter = pg.ScatterPlotItem(size=15, pxMode=True, symbol='t')   # lefelé háromszög
@@ -516,7 +666,7 @@ class TimelineWidget(QWidget):
         layout.addWidget(self._plot_markers, stretch=2)
         # === Info label (aktuális állapot + irány) ===
         self._info = QLabel('⏳ Várakozás ZMQ adatra...')
-        self._info.setTextFormat(Qt.RichText)
+        self._info.setTextFormat(Qt.TextFormat.RichText)
         self._info.setStyleSheet(
             'color: #66ccff; font-size: 12px; font-weight: bold; padding: 6px 10px; '
             'background-color: #111122; border: 1px solid #3366aa; border-radius: 4px;')
@@ -541,41 +691,57 @@ class TimelineWidget(QWidget):
         self._refresh()
 
     def _refresh(self):
-        """Görbék + cellák újrarajzolása a rolling buffer-ből."""
+        """Görbék + cellák újrarajzolása a rolling buffer-ből — numpy optimalizáció."""
         n = len(self._state)
         if n == 0:
             return
-        x = list(range(n))
-        # === FELSŐ plot — állapot idősor cellák (ScatterPlotItem) ===
-        # Minden cella egy kis négyzet, színe = állapot színe,
-        # áttetszőség = konfidencia (alacsonyabb conf → halványabb)
-        spots = []
-        for i in range(n):
-            rang = self._state[i]
-            conf = max(0.2, min(1.0, self._conf[i]))  # min 0.2 hogy látszódjon
-            color = QColor(STATE_COLORS[rang])
-            color.setAlpha(int(255 * conf))
-            spots.append({'pos': (i, rang), 'brush': pg.mkBrush(color),
-                            'pen': pg.mkPen('#222', width=0.5)})
+        x = np.arange(n, dtype=np.int32)
+        state_list = list(self._state)
+        # === FELSŐ plot — állapot idősor cellák + folytonos trajektória görbe ===
+        self._state_curve.setData(x, state_list)
+        if hasattr(self, '_state_ref_line') and state_list:
+            self._state_ref_line.setPos(state_list[-1])
+            self._state_ref_line.label.setText(f"Aktuális: {STATE_NAMES[state_list[-1]]}")
+        spots = [{'pos': (i, state_list[i]), 'brush': _get_cached_brush(state_list[i], self._conf[i]),
+                  'pen': _WHITE_PEN_1PX} for i in range(n)]
         self._state_scatter.setData(spots)
-        # === KÖZÉPSŐ plot — dq/dt sebesség görbe ===
-        self._dq_curve.setData(x, list(self._dq_speed))
-        # === ALSÓ plot — BUILD/DISS/TRAP jelölők ===
-        build_spots = [{'pos': (i, 0.5), 'brush': pg.mkBrush('#00ff88')}
-                        for i in range(n) if self._is_building[i]]
-        diss_spots = [{'pos': (i, -0.5), 'brush': pg.mkBrush('#ff8800')}
-                       for i in range(n) if self._is_dissolving[i]]
-        trap_spots = [{'pos': (i, 0.0), 'brush': pg.mkBrush('#ff0000')}
-                       for i in range(n) if self._is_interrupted[i]]
+
+        # === KÖZÉPSŐ plot — dq/dt sebesség görbe dinamikus Y-skálával ===
+        dq_vals = np.array(self._dq_speed, dtype=np.float32)
+        self._dq_curve.setData(x, dq_vals)
+        max_dq = float(np.max(dq_vals)) if len(dq_vals) else 0.0
+        dq_y_max = max(0.015, max_dq * 1.35)
+        self._plot_dq.setYRange(0, dq_y_max, padding=0.02)
+        if hasattr(self, '_dq_thr_line'):
+            thr_pos = min(self.DQ_THRESHOLD, dq_y_max * 0.75)
+            self._dq_thr_line.setPos(thr_pos)
+            self._dq_thr_line.label.setText(f"Küszöb: {thr_pos:.3f}")
+
+        # === ALSÓ plot — BUILD/DISS/TRAP folyamat impulzus sáv + jelölők ===
+        impulse_vals = np.zeros(n, dtype=np.float32)
+        b_mask = np.array(self._is_building, dtype=bool)
+        d_mask = np.array(self._is_dissolving, dtype=bool)
+        i_mask = np.array(self._is_interrupted, dtype=bool)
+        impulse_vals[b_mask] = 0.8
+        impulse_vals[d_mask] = -0.8
+        impulse_vals[i_mask] = 1.0
+        if hasattr(self, '_impulse_curve'):
+            self._impulse_curve.setData(x, impulse_vals)
+
+        build_spots = [{'pos': (int(i), 0.8), 'brush': _BUILD_BRUSH_CONST, 'pen': _WHITE_PEN_1PX} for i in np.where(b_mask)[0]]
+        diss_spots = [{'pos': (int(i), -0.8), 'brush': _DISS_BRUSH_CONST, 'pen': _WHITE_PEN_1PX} for i in np.where(d_mask)[0]]
+        trap_spots = [{'pos': (int(i), 0.0), 'brush': _TRAP_BRUSH_CONST, 'pen': _TRAP_PEN_CONST} for i in np.where(i_mask)[0]]
         self._build_scatter.setData(build_spots)
         self._diss_scatter.setData(diss_spots)
         self._trap_scatter.setData(trap_spots)
-        # Auto-scroll: az utolsó N pont mindig látható (az új adatok követik)
-        visible = min(n, 100)
+
+        # Auto-scroll: a teljes buffer (max 200 pont) látható
+        visible = min(n, 200)
         x_min = max(0, n - visible)
         x_max = max(1, n - 1)
         for plot in (self._plot_state, self._plot_dq, self._plot_markers):
             plot.setXRange(x_min, x_max, padding=0.02)
+            plot.replot()
         self._update_info()
 
     def _update_info(self):
@@ -692,12 +858,12 @@ class SankeyWidget(QWidget):
         self._plot_dist.addItem(self._bar_stat)
         # Overlay: γ_t (kék szaggatott vonal, PlotCurveItem step módon)
         self._gamma_curve = self._plot_dist.plot(pen=pg.mkPen('#66ccff', width=2,
-                                                                  style=Qt.DashLine),
+                                                                  style=Qt.PenStyle.DashLine),
                                                   name='γ_t (jelenlegi)')
         layout.addWidget(self._plot_dist, stretch=3)
         # === Info label ===
         self._info = QLabel('⏳ Várakozás ZMQ adatra...')
-        self._info.setTextFormat(Qt.RichText)
+        self._info.setTextFormat(Qt.TextFormat.RichText)
         self._info.setStyleSheet(
             'color: #aa44ff; font-size: 12px; font-weight: bold; padding: 6px 10px; '
             'background-color: #1a1126; border: 1px solid #553388; border-radius: 4px;')
@@ -759,7 +925,7 @@ class SankeyWidget(QWidget):
                 color.setAlpha(alpha)
                 # Vonalvastagság = A[i,j] * 20 (max ~20px a 0.5 feletti értékeknél)
                 width = max(1.0, aij * 20)
-                pen = pg.mkPen(color, width=width, style=Qt.SolidLine)
+                pen = pg.mkPen(color, width=width, style=Qt.PenStyle.SolidLine)
                 # Vonal létrehozása: (0, rang_i) → (10, rang_j), kis görbítéssel
                 t = [0, 5, 10]
                 y_path = [rang_i, (rang_i + rang_j) / 2.0, rang_j]
@@ -832,4 +998,727 @@ class SankeyWidget(QWidget):
             f"({dom_trans_val:.2f}) | "
             f"π* leggyakoribb: <span style='color:#00d2ff'>{most_common_name}</span> "
             f"({most_common_val*100:.0f}%)")
+
+
+
+# ─── Tab 5: HMM Paraméterek (real-time grafikon + küszöbértékek + magyarázat) ───
+
+
+class HMMParametersWidget(QWidget):
+    """Tab 5: HMM paraméterek valós idejű vizualizációja — minden metrika grafikonon.
+
+    PLOT 1 — Anomália Score Timeline:
+      anomaly_score [0,1] + küszöb vonalak (WARN sárga, CRIT piros).
+      Formula: score = w_ll·LL + w_trans·Trans + w_osc·Osc.
+
+    PLOT 2 — Kaszkád komponensek (LL/Trans/Osc) + component küszöb:
+      score_ll, score_trans, score_osc görbék, küszöb = WARN·0.6.
+
+    PLOT 3 — Forecast (E[r1]/E[r5]) + transition_prob + trend_strength:
+      E[r1]/E[r5] oszlopok (zöld/piros), transition_prob görbe, trend_strength görbe.
+
+    PLOT 4 — Tartósság (duration) + volatilitás + alt_state_prob:
+      duration oszlop, vol görbe, alt_state_prob oszlop (csapda gyanú >30%).
+
+    INFO PANEL — statikus model paraméterek: p_change, súlyok, küszöbök, state_names.
+    MAGYARÁZÓ SZÖVEG — minden metrika és küszöb magyarázata.
+    """
+    BUF_SIZE = 200
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet("background-color: #0d0d0d;")
+        # Rolling buffers (time-series)
+        self._anomaly = deque(maxlen=self.BUF_SIZE)
+        self._score_ll = deque(maxlen=self.BUF_SIZE)
+        self._score_trans = deque(maxlen=self.BUF_SIZE)
+        self._score_osc = deque(maxlen=self.BUF_SIZE)
+        self._ll_quality = deque(maxlen=self.BUF_SIZE)
+        self._osc_smooth = deque(maxlen=self.BUF_SIZE)
+        self._ret1 = deque(maxlen=self.BUF_SIZE)
+        self._ret5 = deque(maxlen=self.BUF_SIZE)
+        self._trans_prob = deque(maxlen=self.BUF_SIZE)
+        self._trend_str = deque(maxlen=self.BUF_SIZE)
+        self._dur = deque(maxlen=self.BUF_SIZE)
+        self._vol = deque(maxlen=self.BUF_SIZE)
+        self._alt_prob = deque(maxlen=self.BUF_SIZE)
+        # Static model params (updated from bridge — pontos küszöbértékek)
+        self._warn = 0.3
+        self._crit = 0.6
+        self._w_ll = 0.4
+        self._w_trans = 0.35
+        self._w_osc = 0.25
+        self._p_change = 0.0
+        # Current values for info labels
+        self._anomaly_type = 'none'
+        self._trend_dir = 0
+        self._alt_name = '---'
+        self._rare = False
+        self._hmm_ll = 0.0
+        # KL/S/H thresholds (model-derived baseline — instrument-adaptív)
+        self._kl_w = 1.0
+        self._kl_c = 2.0
+        self._s_w = 0.5
+        self._s_c = 1.0
+        self._h_w = 0.70
+        # State info (Paraméterek fül ⑤ szekció)
+        self._state_name = '---'
+        self._state_conf = 0.0
+
+        pg.setConfigOptions(antialias=True)
+        # QTabWidget — minden plot és paraméter külön fülön, NINCS görgetés (2026-11-02 fix)
+        self._plot_tabs = QTabWidget()
+        self._plot_tabs.setUsesScrollButtons(False)
+        self._plot_tabs.setStyleSheet(
+            "QTabWidget::pane { border: 1px solid #333; background-color: #0d0d0d; }"
+            "QTabBar::tab { background-color: #1a1a1a; color: #aaa; padding: 5px 10px; font-size: 11px;"
+            "               border: 1px solid #333; border-bottom: none; }"
+            "QTabBar::tab:selected { background-color: #2a2a4a; color: #00d2ff; font-weight: bold; }")
+
+        # === PLOT 1: Anomália Score + küszöbök ===
+        self._plot1 = pg.PlotWidget(background='#0d0d0d')
+        self._plot1.showGrid(x=True, y=True, alpha=0.15)
+        self._plot1.setLabel('left', 'anomália score [0,1]')
+        self._plot1.setLabel('bottom', 'HMM frissítés #')
+        self._plot1.setTitle('① Anomália Score + küszöbértékek', color='#00d2ff', size='10pt')
+        self._plot1.setYRange(-0.05, 1.05, padding=0.02)
+        self._plot1.addLegend(offset=(10, 10))
+        self._anom_curve = self._plot1.plot(
+            pen=pg.mkPen('#ffffff', width=2.5),
+            fillLevel=-0.05,
+            brush=pg.mkBrush(0, 210, 255, 35),
+            name='Anomaly score')
+        # Küszöb vonalak (InfiniteLine — pontos értékekkel)
+        self._warn_line = pg.InfiniteLine(pos=self._warn, angle=0,
+            pen=pg.mkPen('#ffcc00', width=1.5, style=Qt.PenStyle.DashLine),
+            label=f'WARN {self._warn:.3f}',
+            labelOpts={'position': 0.02, 'color': '#ffcc00', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._crit_line = pg.InfiniteLine(pos=self._crit, angle=0,
+            pen=pg.mkPen('#ff4444', width=1.5, style=Qt.PenStyle.DashLine),
+            label=f'CRIT {self._crit:.3f}',
+            labelOpts={'position': 0.02, 'color': '#ff4444', 'fill': '#330000',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot1.addItem(self._warn_line)
+        self._plot1.addItem(self._crit_line)
+        self._plot1.setMinimumHeight(60)
+        self._plot1.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        # Plot 1 → Tab 1 (külön fül, teljes magasság) — QSplitter: plot+info húzható!
+        _tab1 = QWidget(); _t1l = QVBoxLayout(_tab1)
+        _t1l.setContentsMargins(0, 0, 0, 0); _t1l.setSpacing(2)
+        _split1 = QSplitter(Qt.Orientation.Vertical)
+        _split1.addWidget(self._plot1)
+        # Info label Plot 1
+        self._info1 = QLabel('⏳ Várakozás ZMQ adatra...')
+        self._info1.setTextFormat(Qt.TextFormat.RichText)
+        self._info1.setWordWrap(True)
+        self._info1.setMaximumHeight(80)
+        self._info1.setStyleSheet(
+            'color: #ffffff; font-size: 11px; padding: 4px 8px; '
+            'background-color: #111122; border: 1px solid #3366aa; border-radius: 3px;')
+        _split1.addWidget(self._info1)
+        _split1.setStretchFactor(0, 5)  # plot: 5x
+        _split1.setStretchFactor(1, 1)  # info: 1x
+        _split1.setSizes([450, 75])
+        _t1l.addWidget(_split1)
+        self._plot_tabs.addTab(_tab1, "① Anomália")
+
+        # === PLOT 2: Kaszkád komponensek (LL/Trans/Osc) ===
+        self._plot2 = pg.PlotWidget(background='#0d0d0d')
+        self._plot2.showGrid(x=True, y=True, alpha=0.15)
+        self._plot2.setLabel('left', 'folyamat metrika [0,1]')
+        self._plot2.setLabel('bottom', 'HMM frissítés #')
+        self._plot2.setTitle('② Anomália kaszkád: LL Fit + Trans + Osc', color='#00d2ff', size='10pt')
+        self._plot2.setYRange(-0.05, 1.05, padding=0.02)
+        self._plot2.addLegend(offset=(10, 10))
+        self._sll_curve = self._plot2.plot(pen=pg.mkPen('#44ff88', width=2), name='LL illeszkedés (minta minőség)')
+        self._strans_curve = self._plot2.plot(pen=pg.mkPen('#66ccff', width=2), name='Trans perzisztencia (A_ii)')
+        self._sosc_curve = self._plot2.plot(pen=pg.mkPen('#aa44ff', width=2), name='Process simaság (1-choppy)')
+        self._scasc_curve = self._plot2.plot(pen=pg.mkPen('#ffffff', width=2, style=Qt.PenStyle.DashLine), name='Kaszkád score [0,1]')
+        self._comp_line = pg.InfiniteLine(pos=self._warn * 0.6, angle=0,
+            pen=pg.mkPen('#ff8800', width=1, style=Qt.PenStyle.DashLine),
+            label=f'komponens küszöb {self._warn*0.6:.3f}',
+            labelOpts={'position': 0.02, 'color': '#ff8800', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot2.addItem(self._comp_line)
+        self._warn_ref_line = pg.InfiniteLine(pos=self._warn, angle=0,
+            pen=pg.mkPen('#ffcc00', width=1, style=Qt.PenStyle.DotLine),
+            label=f'WARN ref {self._warn:.3f}',
+            labelOpts={'position': 0.02, 'color': '#ffcc00', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot2.addItem(self._warn_ref_line)
+        self._plot2.setMinimumHeight(60)
+        self._plot2.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        # Plot 2 → Tab 2 (külön fül, teljes magasság) — QSplitter: plot+info húzható!
+        _tab2 = QWidget(); _t2l = QVBoxLayout(_tab2)
+        _t2l.setContentsMargins(0, 0, 0, 0); _t2l.setSpacing(2)
+        _split2 = QSplitter(Qt.Orientation.Vertical)
+        _split2.addWidget(self._plot2)
+        # Info label Plot 2
+        self._info2 = QLabel('⏳...')
+        self._info2.setTextFormat(Qt.TextFormat.RichText)
+        self._info2.setWordWrap(True)
+        self._info2.setMaximumHeight(80)
+        self._info2.setStyleSheet(
+            'color: #ffffff; font-size: 11px; padding: 4px 8px; '
+            'background-color: #111122; border: 1px solid #3366aa; border-radius: 3px;')
+        _split2.addWidget(self._info2)
+        _split2.setStretchFactor(0, 5)
+        _split2.setStretchFactor(1, 1)
+        _split2.setSizes([450, 75])
+        _t2l.addWidget(_split2)
+        self._plot_tabs.addTab(_tab2, "② Kaszkád")
+
+        # === PLOT 3: Forecast (E[r1]/E[r5]) + TransProb + TrendStrength (2 önálló plot) ===
+        self._plot3_a = pg.PlotWidget(background='#0d0d0d')
+        self._plot3_a.showGrid(x=True, y=True, alpha=0.15)
+        self._plot3_a.setLabel('left', 'E[r] hozam')
+        self._plot3_a.setTitle('③/A Hozam Előrejelzés: E[r1] (1 bar) & E[r5] (5 bar)', color='#00d2ff', size='10pt')
+        self._ret_zero_line = pg.InfiniteLine(pos=0, angle=0,
+            pen=pg.mkPen('#555555', width=1, style=Qt.PenStyle.DashLine),
+            label='E[r]=0 semleges',
+            labelOpts={'position': 0.02, 'color': '#888888', 'fill': '#222222',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot3_a.addItem(self._ret_zero_line)
+        self._plot3_a.addLegend(offset=(10, 10))
+        self._ret1_curve = self._plot3_a.plot(pen=pg.mkPen('#00ff44', width=2), name='E[r1] (1 bar ahead)')
+        self._ret5_curve = self._plot3_a.plot(pen=pg.mkPen('#44ff88', width=1.5, style=Qt.PenStyle.DashLine), name='E[r5] (5 bar ahead)')
+        self._plot3_a.setYRange(-0.35, 0.35, padding=0.05)
+        self._plot3_a.setMinimumHeight(60)
+
+        self._plot3_b = pg.PlotWidget(background='#0d0d0d')
+        self._plot3_b.showGrid(x=True, y=True, alpha=0.15)
+        self._plot3_b.setLabel('left', 'dinamika [0,1]')
+        self._plot3_b.setLabel('bottom', 'HMM frissítés #')
+        self._plot3_b.setTitle('③/B Trend & Átmenet: TransProb + TrendStrength', color='#00d2ff', size='10pt')
+        self._plot3_b.addLegend(offset=(10, 10))
+        self._tprob_curve = self._plot3_b.plot(pen=pg.mkPen('#66ccff', width=2), name='TransProb [0,1]')
+        self._tstr_curve = self._plot3_b.plot(pen=pg.mkPen('#ffcc00', width=2), name='TrendStrength [0,1]')
+        self._plot3_b.setYRange(-0.05, 1.05, padding=0.02)
+        self._plot3_b.setMinimumHeight(60)
+
+        _tab3 = QWidget(); _t3l = QVBoxLayout(_tab3)
+        _t3l.setContentsMargins(0, 0, 0, 0); _t3l.setSpacing(2)
+        _split3 = QSplitter(Qt.Orientation.Vertical)
+        _split3.addWidget(self._plot3_a)
+        _split3.addWidget(self._plot3_b)
+        self._info3 = QLabel('⏳...')
+        self._info3.setTextFormat(Qt.TextFormat.RichText)
+        self._info3.setWordWrap(True)
+        self._info3.setMaximumHeight(80)
+        self._info3.setStyleSheet(
+            'color: #ffffff; font-size: 11px; padding: 4px 8px; '
+            'background-color: #111122; border: 1px solid #3366aa; border-radius: 3px;')
+        _split3.addWidget(self._info3)
+        _split3.setStretchFactor(0, 3)
+        _split3.setStretchFactor(1, 3)
+        _split3.setStretchFactor(2, 1)
+        _split3.setSizes([200, 200, 75])
+        _t3l.addWidget(_split3)
+        self._plot_tabs.addTab(_tab3, "③ Forecast")
+
+        # === PLOT 4: Tartósság (dur) + Volatilitás (σ) + AltStateProb (2 önálló plot) ===
+        self._plot4_a = pg.PlotWidget(background='#0d0d0d')
+        self._plot4_a.showGrid(x=True, y=True, alpha=0.15)
+        self._plot4_a.setLabel('left', 'tartósság (bar)')
+        self._plot4_a.setTitle('④/A Rezsim Várható Tartóssága (Duration, bar)', color='#00d2ff', size='10pt')
+        self._plot4_a.addLegend(offset=(10, 10))
+        self._dur_curve = self._plot4_a.plot(pen=pg.mkPen('#00d2ff', width=2), name='Duration (bar)')
+        self._dur_thr_line = pg.InfiniteLine(pos=3.0, angle=0,
+            pen=pg.mkPen('#ffcc00', width=1.5, style=Qt.PenStyle.DashLine),
+            label='dur küszöb 3 bar (instabil)',
+            labelOpts={'position': 0.02, 'color': '#ffcc00', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot4_a.addItem(self._dur_thr_line)
+        self._plot4_a.setYRange(0, 35, padding=0.05)
+        self._plot4_a.setMinimumHeight(60)
+
+        self._plot4_b = pg.PlotWidget(background='#0d0d0d')
+        self._plot4_b.showGrid(x=True, y=True, alpha=0.15)
+        self._plot4_b.setLabel('left', 'érték [σ, prob]')
+        self._plot4_b.setLabel('bottom', 'HMM frissítés #')
+        self._plot4_b.setTitle('④/B Volatilitás (σ) + Csapda Valószínűség (AltStateProb)', color='#00d2ff', size='10pt')
+        self._plot4_b.addLegend(offset=(10, 10))
+        self._vol_curve = self._plot4_b.plot(pen=pg.mkPen('#ff8800', width=2), name='Volatility (σ)')
+        self._alt_curve = self._plot4_b.plot(pen=pg.mkPen('#ff4444', width=2), name='AltStateProb [0,1]')
+        self._alt_line = pg.InfiniteLine(pos=0.3, angle=0,
+            pen=pg.mkPen('#ff4444', width=1.5, style=Qt.PenStyle.DashLine),
+            label='csapda küszöb 0.300',
+            labelOpts={'position': 0.02, 'color': '#ff4444', 'fill': '#330000',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot4_b.addItem(self._alt_line)
+        self._vol_thr_line = pg.InfiniteLine(pos=1.0, angle=0,
+            pen=pg.mkPen('#ff8800', width=1, style=Qt.PenStyle.DashLine),
+            label='vol küszöb 1.0σ',
+            labelOpts={'position': 0.02, 'color': '#ff8800', 'fill': '#332200',
+                       'anchors': [(0, 1), (0, 1)]})
+        self._plot4_b.addItem(self._vol_thr_line)
+        self._plot4_b.setYRange(-0.05, 2.0, padding=0.03)
+        self._plot4_b.setMinimumHeight(60)
+
+        _tab4 = QWidget(); _t4l = QVBoxLayout(_tab4)
+        _t4l.setContentsMargins(0, 0, 0, 0); _t4l.setSpacing(2)
+        _split4 = QSplitter(Qt.Orientation.Vertical)
+        _split4.addWidget(self._plot4_a)
+        _split4.addWidget(self._plot4_b)
+        self._info4 = QLabel('⏳...')
+        self._info4.setTextFormat(Qt.TextFormat.RichText)
+        self._info4.setWordWrap(True)
+        self._info4.setMaximumHeight(80)
+        self._info4.setStyleSheet(
+            'color: #ffffff; font-size: 11px; padding: 4px 8px; '
+            'background-color: #111122; border: 1px solid #3366aa; border-radius: 3px;')
+        _split4.addWidget(self._info4)
+        _split4.setStretchFactor(0, 3)
+        _split4.setStretchFactor(1, 3)
+        _split4.setStretchFactor(2, 1)
+        _split4.setSizes([200, 200, 75])
+        _t4l.addWidget(_split4)
+        self._plot_tabs.addTab(_tab4, "④ Tartósság & Vol")
+
+        # === TAB 5 (PARAMÉTEREK & KÜSZÖBÖK): ⚙️ HMM Paraméterek & Küszöbök ===
+        _tab5 = QWidget(); _tab5_outer = QVBoxLayout(_tab5)
+        _tab5_outer.setContentsMargins(0, 0, 0, 0)
+        _scroll5 = QScrollArea()
+        _scroll5.setWidgetResizable(True)
+        _scroll5.setStyleSheet(
+            "QScrollArea { border: none; background-color: #0d0d0d; }"
+            "QScrollBar:vertical { background: #1a1a1a; width: 10px; }"
+            "QScrollBar::handle:vertical { background: #3366aa; border-radius: 5px; min-height: 30px; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }")
+        _scroll_content = QWidget()
+        _t5l = QVBoxLayout(_scroll_content)
+        _t5l.setContentsMargins(4, 4, 4, 4); _t5l.setSpacing(3)
+        _ps = ('color: #ffffff; font-size: 11px; padding: 5px 8px; '
+               'background-color: #111122; border: 1px solid #3366aa; border-radius: 3px;')
+        # ① Score képlet
+        self._param_formula = QLabel('📐 Anomália score képlet — várakozás adatra...')
+        self._param_formula.setTextFormat(Qt.TextFormat.RichText)
+        self._param_formula.setWordWrap(True)
+        self._param_formula.setStyleSheet(_ps)
+        _t5l.addWidget(self._param_formula)
+        # ② Küszöbértékek
+        self._param_thresholds = QLabel('🎚️ Küszöbértékek — várakozás adatra...')
+        self._param_thresholds.setTextFormat(Qt.TextFormat.RichText)
+        self._param_thresholds.setWordWrap(True)
+        self._param_thresholds.setStyleSheet(_ps)
+        _t5l.addWidget(self._param_thresholds)
+        # ③ Kalibráció
+        self._param_calibration = QLabel('🔄 Kalibráció — várakozás adatra...')
+        self._param_calibration.setTextFormat(Qt.TextFormat.RichText)
+        self._param_calibration.setWordWrap(True)
+        self._param_calibration.setStyleSheet(_ps)
+        _t5l.addWidget(self._param_calibration)
+        # ④ KL/S/H küszöbök
+        self._param_klsh = QLabel('📊 KL/S/H küszöbök — várakozás adatra...')
+        self._param_klsh.setTextFormat(Qt.TextFormat.RichText)
+        self._param_klsh.setWordWrap(True)
+        self._param_klsh.setStyleSheet(_ps)
+        _t5l.addWidget(self._param_klsh)
+        # ⑤ Állapot információ
+        self._param_state = QLabel('🏷️ Állapot információ — várakozás adatra...')
+        self._param_state.setTextFormat(Qt.TextFormat.RichText)
+        self._param_state.setWordWrap(True)
+        self._param_state.setStyleSheet(_ps)
+        _t5l.addWidget(self._param_state)
+        # ⑥ Score hozzájárulás
+        self._param_contrib = QLabel('📈 Score hozzájárulás — várakozás adatra...')
+        self._param_contrib.setTextFormat(Qt.TextFormat.RichText)
+        self._param_contrib.setWordWrap(True)
+        self._param_contrib.setStyleSheet(_ps)
+        _t5l.addWidget(self._param_contrib)
+        _t5l.addStretch()
+        _scroll5.setWidget(_scroll_content)
+        _tab5_outer.addWidget(_scroll5)
+        self._plot_tabs.addTab(_tab5, "⚙️ Küszöbök & Info")
+
+        # Fülváltáskor frissíti az újonnan látható fül adatait
+        self._plot_tabs.currentChanged.connect(self._on_tab_changed)
+        # QTabWidget finalization — a tab widget a fő layout-ba
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self._plot_tabs)
+
+    def set_data(self, anomaly_score, score_ll, score_trans, score_osc,
+                 ret1, ret5, trans_prob, trend_str, trend_dir,
+                 dur, vol, alt_prob, alt_name, rare,
+                 anomaly_type, hmm_ll,
+                 warn, crit, w_ll, w_trans, w_osc, p_change,
+                 kl_w=None, kl_c=None, s_w=None, s_c=None, h_w=None,
+                 state_name=None, state_conf=None, append_history=True):
+        """Adat frissítése a ZMQ üzenetből (1 valódi HMM frissítés = 1 hívás).
+
+        Csak  esetén hívják — hold-mode-ban nem appendálunk.
+        A statikus paraméterek (warn/crit/weights/p_change) minden hívásnál frissülnek,
+        de csak akkor kell a küszöbvonalakat mozgatni, ha értékük változott.
+        """
+        if append_history:
+            self._anomaly.append(float(anomaly_score))
+            self._score_ll.append(float(score_ll))
+            self._score_trans.append(float(score_trans))
+            self._score_osc.append(float(score_osc))
+            # Folyamat minőség és perzisztencia görbék (mindig aktív, görbét rajzoló komponensek)
+            ll_val = float(hmm_ll)
+            ll_q = max(0.05, min(1.0, (ll_val - (-650.0)) / ((-100.0) - (-650.0))))
+            osc_s = max(0.05, 1.0 - float(score_osc))
+            self._ll_quality.append(ll_q)
+            self._osc_smooth.append(osc_s)
+            self._ret1.append(float(ret1))
+            self._ret5.append(float(ret5))
+            self._trans_prob.append(float(trans_prob))
+            self._trend_str.append(float(trend_str))
+            self._dur.append(float(dur))
+            self._vol.append(float(vol))
+            self._alt_prob.append(float(alt_prob))
+        # Current values (info labelshez)
+        self._last_anomaly_score = float(anomaly_score)
+        self._last_alt_prob = float(alt_prob)
+        self._anomaly_type = anomaly_type or 'none'
+        self._trend_dir = int(trend_dir)
+        self._alt_name = alt_name or '---'
+        self._rare = bool(rare)
+        self._hmm_ll = float(hmm_ll)
+        # Static params frissítése + küszöbvonalak mozgatása ha változtak
+        changed = False
+        if warn is not None and abs(float(warn) - self._warn) > 1e-9:
+            self._warn = float(warn); changed = True
+        if crit is not None and abs(float(crit) - self._crit) > 1e-9:
+            self._crit = float(crit); changed = True
+        self._w_ll = float(w_ll) if w_ll is not None else self._w_ll
+        self._w_trans = float(w_trans) if w_trans is not None else self._w_trans
+        self._w_osc = float(w_osc) if w_osc is not None else self._w_osc
+        self._p_change = float(p_change) if p_change is not None else self._p_change
+        # KL/S/H küszöbök frissítése
+        if kl_w is not None: self._kl_w = float(kl_w)
+        if kl_c is not None: self._kl_c = float(kl_c)
+        if s_w is not None: self._s_w = float(s_w)
+        if s_c is not None: self._s_c = float(s_c)
+        if h_w is not None: self._h_w = float(h_w)
+        if state_name is not None: self._state_name = str(state_name)
+        if state_conf is not None: self._state_conf = float(state_conf)
+        if changed:
+            self._warn_line.setPos(self._warn)
+            self._warn_line.label.setText(f'WARN {self._warn:.3f}')
+            self._crit_line.setPos(self._crit)
+            self._crit_line.label.setText(f'CRIT {self._crit:.3f}')
+            self._comp_line.setPos(self._warn * 0.6)
+            self._comp_line.label.setText(f'komponens küszöb {self._warn*0.6:.3f}')
+            self._warn_ref_line.setPos(self._warn)
+            self._warn_ref_line.label.setText(f'WARN ref {self._warn:.3f}')
+        self._update_params()
+        self._refresh()
+
+    def _refresh(self):
+        """Minden al-fül adatainak frissítése a rolling buffer-ből (élő görbék minden fülön)."""
+        for i in range(self._plot_tabs.count()):
+            self._refresh_tab(i)
+
+    def _refresh_tab(self, idx):
+        """Egy adott fül adatainak frissítése a rolling buffer-ből — közvetlen numpy tömbökkel."""
+        if idx == 4:  # ⚙️ Paraméterek & Info
+            self._update_params()
+            return
+        n = len(self._anomaly)
+        if n == 0:
+            return
+        x = np.arange(n, dtype=np.int32)
+        visible = min(n, 200)
+        x_min = max(0, n - visible)
+        x_max = max(1, n - 1)
+        if idx == 0:  # ① Anomália
+            anom_arr = np.array(self._anomaly, dtype=np.float32)
+            self._anom_curve.setData(x, anom_arr)
+            self._plot1.setXRange(x_min, x_max, padding=0.02)
+            y_max1 = max(1.05, float(np.max(anom_arr)) + 0.1) if n else 1.05
+            self._plot1.setYRange(-0.05, y_max1, padding=0.02)
+            self._plot1.replot()
+            self._update_info(1)
+        elif idx == 1:  # ② Kaszkád
+            self._sll_curve.setData(x, np.array(self._ll_quality, dtype=np.float32))
+            self._strans_curve.setData(x, np.array(self._trans_prob, dtype=np.float32))
+            self._sosc_curve.setData(x, np.array(self._osc_smooth, dtype=np.float32))
+            self._scasc_curve.setData(x, np.array(self._anomaly, dtype=np.float32))
+            self._plot2.setXRange(x_min, x_max, padding=0.02)
+            self._plot2.setYRange(-0.05, 1.05, padding=0.02)
+            self._plot2.replot()
+            self._update_info(2)
+        elif idx == 2:  # ③ Forecast
+            ret1_arr = np.array(self._ret1, dtype=np.float32)
+            ret5_arr = np.array(self._ret5, dtype=np.float32)
+            self._ret1_curve.setData(x, ret1_arr)
+            self._ret5_curve.setData(x, ret5_arr)
+            self._plot3_a.setXRange(x_min, x_max, padding=0.02)
+            r_vals = np.concatenate([ret1_arr, ret5_arr]) if len(ret1_arr) else np.array([])
+            r_abs_max = max(0.04, float(np.max(np.abs(r_vals))) * 1.35) if len(r_vals) else 0.10
+            self._plot3_a.setYRange(-r_abs_max, r_abs_max, padding=0.05)
+            self._plot3_a.replot()
+
+            self._tprob_curve.setData(x, np.array(self._trans_prob, dtype=np.float32))
+            self._tstr_curve.setData(x, np.array(self._trend_str, dtype=np.float32))
+            self._plot3_b.setXRange(x_min, x_max, padding=0.02)
+            self._plot3_b.setYRange(-0.05, 1.05, padding=0.02)
+            self._plot3_b.replot()
+            self._update_info(3)
+        elif idx == 3:  # ④ Tartósság
+            dur_arr = np.array(self._dur, dtype=np.float32)
+            self._dur_curve.setData(x, dur_arr)
+            self._plot4_a.setXRange(x_min, x_max, padding=0.02)
+            d_max = max(10.0, float(np.max(dur_arr)) * 1.2) if n else 35.0
+            self._plot4_a.setYRange(0, d_max, padding=0.05)
+            self._plot4_a.replot()
+
+            vol_arr = np.array(self._vol, dtype=np.float32)
+            alt_arr = np.array(self._alt_prob, dtype=np.float32)
+            self._vol_curve.setData(x, vol_arr)
+            self._alt_curve.setData(x, alt_arr)
+            self._plot4_b.setXRange(x_min, x_max, padding=0.02)
+            v_max = max(1.2, float(np.max(vol_arr)) * 1.2) if n else 2.0
+            self._plot4_b.setYRange(-0.05, v_max, padding=0.03)
+            self._plot4_b.replot()
+            self._update_info(4)
+
+    def _on_tab_changed(self, idx):
+        """Fülváltáskor frissíti és azonnal újrarajzolja a látható fül grafikonjait."""
+        self._refresh_tab(idx)
+        QTimer.singleShot(25, lambda: self._refresh_tab(idx))
+
+    def _update_info(self, tab=None):
+        if not self._anomaly:
+            return
+        a = self._anomaly[-1]
+        sll = self._score_ll[-1]
+        strans = self._score_trans[-1]
+        sosc = self._score_osc[-1]
+        r1 = self._ret1[-1]
+        r5 = self._ret5[-1]
+        tp = self._trans_prob[-1]
+        ts = self._trend_str[-1]
+        dur = self._dur[-1]
+        vol = self._vol[-1]
+        ap = self._alt_prob[-1]
+        comp_thr = self._warn * 0.6
+
+        # --- INFO 1: Anomália Score ---
+        if a >= self._crit:
+            a_emoji, a_col = '🔴', '#ff4444'
+        elif a >= self._warn:
+            a_emoji, a_col = '🟡', '#ffcc00'
+        else:
+            a_emoji, a_col = '🟢', '#00ff88'
+        type_emoji = {'none': '·', 'manipulation': '⚠️manip', 'trend_reversal': '🔄forduló',
+                      'unexplained': '❓magyarázatlan'}.get(self._anomaly_type, '?')
+        self._info1.setText(
+            f"{a_emoji} <b style='color:{a_col}'>score={a:.3f}</b> "
+            f"| formula: <b>{self._w_ll:.2f}</b>·LL + <b>{self._w_trans:.2f}</b>·Trans + <b>{self._w_osc:.2f}</b>·Osc<br>"
+            f"Küszöbök: <span style='color:#ffcc00'>WARN={self._warn:.3f}</span> "
+            f"<span style='color:#ff4444'>CRIT={self._crit:.3f}</span> "
+            f"| típus: <b style='color:#aa44ff'>{type_emoji}</b> "
+            f"| LL={self._hmm_ll:.1f} (log-likelihood, alacsony=anomália)")
+
+        # --- INFO 2: Kaszkád komponensek ---
+        scores = {'LL': sll, 'Trans': strans, 'Osc': sosc}
+        dominant = max(scores, key=scores.get)
+        dom_col = {'LL': '#44ff88', 'Trans': '#66ccff', 'Osc': '#aa44ff'}[dominant]
+        self._info2.setText(
+            f"LL:<span style='color:#44ff88'>{sll:.3f}</span> "
+            f"Trans:<span style='color:#66ccff'>{strans:.3f}</span> "
+            f"Osc:<span style='color:#aa44ff'>{sosc:.3f}</span> "
+            f"| domináns: <b style='color:{dom_col}'>{dominant}</b> "
+            f"| komponens küszöb: <span style='color:#ff8800'>{comp_thr:.3f}</span><br>"
+            f"<span style='color:#888;font-size:10px'>LL = log-likelihood meglepetés (alacsony LL → szokatlan) | "
+            f"Trans = átmenet ritkasága (1−P(átmenet)) | Osc = oszcilláció (gyors állapotváltás gyakorisága)</span>")
+
+        # --- INFO 3: Forecast + TransProb + TrendStrength ---
+        r1_col = '#00ff44' if r1 > 0 else ('#ff4444' if r1 < 0 else '#66ccff')
+        r5_col = '#00ff44' if r5 > 0 else ('#ff4444' if r5 < 0 else '#66ccff')
+        dir_icon = '⬆LONG' if self._trend_dir > 0 else ('⬇SHORT' if self._trend_dir < 0 else '·NEUTRAL')
+        dir_col = '#00ff44' if self._trend_dir > 0 else ('#ff4444' if self._trend_dir < 0 else '#66ccff')
+        self._info3.setText(
+            f"E[r1]:<span style='color:{r1_col}'>{r1:+.5f}</span> "
+            f"E[r5]:<span style='color:{r5_col}'>{r5:+.5f}</span> "
+            f"| TransProb:<span style='color:#66ccff'>{tp:.3f}</span> "
+            f"TrendStr:<span style='color:#ffcc00'>{ts:.3f}</span> "
+            f"dir:<b style='color:{dir_col}'>{dir_icon}</b><br>"
+            f"<span style='color:#888;font-size:10px'>E[r1]=1 bar ahead return forecast (A·μ) | "
+            f"E[r5]=5 bar (A⁵·μ) | TransProb=átmenet valószínűség [0,1] | "
+            f"TrendStr=trend erősség [0=bear, 1=bull]</span>")
+
+        # --- INFO 4: Tartósság + Vol + AltState ---
+        alt_col = '#ff4444' if ap > 0.3 else ('#ffcc00' if ap > 0.15 else '#66ccff')
+        rare_str = (f"<span style='color:#ff4444;font-weight:bold'>⚠rare</span>"
+                    if self._rare else "<span style='color:#66ccff'>normál</span>")
+        vol_col = '#ff8800' if vol > 1.5 else '#66ccff'
+        dur_col = '#00ff88' if dur > 8 else ('#ffcc00' if dur > 3 else '#ff4444')
+        self._info4.setText(
+            f"Dur:<span style='color:{dur_col}'>{dur:.1f} bar</span> "
+            f"Vol:<span style='color:{vol_col}'>{vol:.3f}σ</span> "
+            f"| Alt:<span style='color:{alt_col}'>{self._alt_name} {ap*100:.0f}%</span> "
+            f"| átmenet: {rare_str}<br>"
+            f"<span style='color:#888;font-size:10px'>Dur=várható tartózkodási idő 1/(1−Aᵢᵢ) (nagy=stabil trend) | "
+            f"Vol=állapot volatilitás (σ, >1.5=változékony) | "
+            f"Alt=2. legvalószínűbb állapot (>30%=csapda gyanú, manipuláció!)</span>")
+
+    def _update_params(self):
+        """Paraméterek fül — 6 szekció frissítése rich HTML-ben (csak ha Tab 5 aktív)."""
+        a = self._anomaly[-1] if self._anomaly else getattr(self, '_last_anomaly_score', 0.0)
+        sll = self._score_ll[-1] if self._score_ll else 0.0
+        strans = self._score_trans[-1] if self._score_trans else 0.0
+        sosc = self._score_osc[-1] if self._score_osc else 0.0
+        ap = self._alt_prob[-1] if self._alt_prob else getattr(self, '_last_alt_prob', 0.0)
+        ll_c = self._w_ll * sll
+        tr_c = self._w_trans * strans
+        osc_c = self._w_osc * sosc
+        total = ll_c + tr_c + osc_c
+        comp_thr = self._warn * 0.6
+        baseline = max(0.0, self._warn - 0.15)
+        # ① Score képlet
+        self._param_formula.setText(
+            f"<b style='color:#00d2ff'>📐 ANOMÁLIA SCORE KÉPLET</b><br>"
+            f"score = w_LL · LL + w_Trans · Trans + w_Osc · Osc<br><br>"
+            f"<b style='color:#fff;font-size:13px'>{total:.3f}</b> = "
+            f"<span style='color:#44ff88'>{self._w_ll:.2f}·{sll:.3f}</span> + "
+            f"<span style='color:#66ccff'>{self._w_trans:.2f}·{strans:.3f}</span> + "
+            f"<span style='color:#aa44ff'>{self._w_osc:.2f}·{sosc:.3f}</span><br>"
+            f"&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;= "
+            f"<span style='color:#44ff88'>{ll_c:.3f}</span> + "
+            f"<span style='color:#66ccff'>{tr_c:.3f}</span> + "
+            f"<span style='color:#aa44ff'>{osc_c:.3f}</span><br>"
+            f"<span style='color:#888;font-size:9px'>"
+            f"<b>Magyarázat:</b> A score [0,1] a három anomália-komponens súlyozott összege. "
+            f"LL = log-likelihood meglepetés (alacsony LL → szokatlan minta, ritka megfigyelés). "
+            f"Trans = átmenet ritkasága (1−P(átmenet), ritka átmenet → magas érték). "
+            f"Osc = oszcilláció (gyors állapotváltás gyakorisága, choppy piac → magas).<br>"
+            f"<b>Példa:</b> score=0.342, WARN=0.287 → a piac enyhén szokatlan. "
+            f"Ha Osc dominál (mint itt), choppy/manipulált piac gyanú — óvatosan a pozícióval!"
+            f"</span>")
+        # ② Küszöbértékek
+        pct = min(100, int(total * 100))
+        bar = '█' * (pct // 5) + '░' * (20 - pct // 5)
+        if total >= self._crit:
+            st = "<span style='color:#ff4444;font-weight:bold'>🔴 CRIT felett!</span>"
+        elif total >= self._warn:
+            st = "<span style='color:#ffcc00;font-weight:bold'>⚠ WARN felett!</span>"
+        else:
+            st = "<span style='color:#44ff88'>✅ normál</span>"
+        self._param_thresholds.setText(
+            f"<b style='color:#00d2ff'>🎚️ KÜSZÖBÉRTÉKEK</b><br>"
+            f"<span style='font-family:monospace;font-size:10px'>{bar}</span> "
+            f"score={total:.3f} {st}<br>"
+            f"WARN=<span style='color:#ffcc00'>{self._warn:.3f}</span> | "
+            f"CRIT=<span style='color:#ff4444'>{self._crit:.3f}</span> | "
+            f"komponens küszöb=<span style='color:#ff8800'>{comp_thr:.3f}</span> | "
+            f"csapda küszöb=<span style='color:#ff4444'>0.300</span><br>"
+            f"<span style='color:#888;font-size:9px'>"
+            f"<b>Magyarázat:</b> WARN=baseline+0.15 (enyhe eltérés a normától). "
+            f"CRIT=baseline+0.35 (erős, egyértelmű anomália). "
+            f"Komponens küszöb=WARN·0.6 (egy komponens sem dominálhat túlságosan). "
+            f"Csapda küszöb=0.300 (alt állapot >30% → manipuláció/csapda gyanú!).<br>"
+            f"<b>Példa:</b> score=0.342 > WARN=0.287 → ⚠ figyelmeztetés, de < CRIT=0.487 → nem kritikus. "
+            f"Pozíciót védeni, újat nem nyitni, amíg score vissza nem esik WARN alá."
+            f"</span>")
+        # ③ Kalibráció (p_change adaptáció)
+        pc = self._p_change
+        pcn = int(min(1.0, pc / 0.8) * 20)
+        pc_bar = '█' * pcn + '░' * (20 - pcn)
+        ridx = 0 if pc < 0.10 else (1 if pc < 0.20 else (2 if pc < 0.35 else 3))
+        rnames = ["nagyon stabil", "alapértelmezett (BTCUSD)",
+                  "közepesen choppy", "nagyon choppy (XAUUSD)"]
+        rows = [(0.50, 0.30, 0.20, '&lt;0.10 stabil'),
+                (0.40, 0.35, 0.25, '&lt;0.20 alapért.'),
+                (0.35, 0.30, 0.35, '&lt;0.35 choppy'),
+                (0.30, 0.25, 0.45, '≥0.35 v.choppy')]
+        tbl = "<table style='font-size:10px;color:#aaa;border-spacing:4px 0'>"
+        for i, (wl, wt, wo, lab) in enumerate(rows):
+            mk = " ◀ AKTUÁLIS" if i == ridx else ""
+            bg = "background-color:#223354;" if i == ridx else ""
+            tbl += (f"<tr style='{bg}'><td style='padding:1px 6px'>{lab}</td>"
+                    f"<td style='color:#44ff88;padding:1px 6px'>{wl:.2f}</td>"
+                    f"<td style='color:#66ccff;padding:1px 6px'>{wt:.2f}</td>"
+                    f"<td style='color:#aa44ff;padding:1px 6px'>{wo:.2f}</td>"
+                    f"<td style='color:#ffcc00'>{mk}</td></tr>")
+        tbl += "</table>"
+        self._param_calibration.setText(
+            f"<b style='color:#00d2ff'>🔄 KALIBRÁCIÓ (p_change adaptáció)</b><br>"
+            f"p_change = <b style='color:#fff'>{pc:.3f}</b> → "
+            f"<b style='color:#ffcc00'>{rnames[ridx]}</b><br>"
+            f"<span style='font-family:monospace;font-size:10px'>{pc_bar}</span> [0, 0.8]<br>"
+            f"{tbl}<br>"
+            f"<span style='color:#888;font-size:10px'>Baseline E[score]={baseline:.3f} | "
+            f"WARN=baseline+0.15={baseline+0.15:.3f} | "
+            f"CRIT=baseline+0.35={baseline+0.35:.3f}</span><br>"
+            f"<span style='color:#888;font-size:9px'>"
+            f"<b>Magyarázat:</b> p_change=Σπᵢ(1−Aᵢᵢ)=várható állapotváltozás/bar. "
+            f"Alacsony (&lt;0.10)=stabil trend (BTCUSD) → LL súly nagy, érzékenyebb detektor. "
+            f"Magas (&gt;0.35)=choppy (XAUUSD) → Osc súly nagy, kevesebb false+. "
+            f"A súlyok automatikusan adaptálódnak az instrumentum profiljához.<br>"
+            f"<b>Példa:</b> p_change=0.32 → 'közepesen choppy', Osc súly=0.35. "
+            f"Ez azt jelenti, hogy a choppy viselkedést az Osc komponens fogja leginkább jelzeni."
+            f"</span>")
+        # ④ KL/S/H küszöbök
+        self._param_klsh.setText(
+            f"<b style='color:#00d2ff'>📊 KL / S / H KÜSZÖBÖK</b><br>"
+            f"KL (rezsim eltérés):  warn=<span style='color:#ffcc00'>{self._kl_w:.2f}</span>  "
+            f"crit=<span style='color:#ff4444'>{self._kl_c:.2f}</span><br>"
+            f"S  (rezsim váltás):   warn=<span style='color:#ffcc00'>{self._s_w:.2f}</span>  "
+            f"crit=<span style='color:#ff4444'>{self._s_c:.2f}</span><br>"
+            f"H  (entrópia [0,1]):  warn=<span style='color:#ffcc00'>{self._h_w:.2f}</span>  "
+            f"(fix, instrument-független)<br>"
+            f"<span style='color:#888;font-size:9px'>"
+            f"<b>Magyarázat:</b> KL=D_KL(γ_t‖π*)=rezsim eltérés a stacionáriustól "
+            f"(magas=új rezsim, pl. trend→range váltás). "
+            f"S=D_KL(γ_t‖γ_(t-1))=rezsim váltás hirtelensége (magas=hirtelen váltás). "
+            f"H=entrópia [0,1]=bizonytalanság (magas=nem egyértelmű állapot).<br>"
+            f"<b>Példa:</b> KL=1.2 > warn=1.05 → rezsim eltérés történik. "
+            f"S=0.4 > warn=0.33 → a váltás hirtelen. H=0.65 &lt; 0.70 → még azonosítható állapot."
+            f"</span>")
+        # ⑤ Állapot információ
+        tm = {'none': '· normál', 'manipulation': '⚠️ manipuláció',
+              'trend_reversal': '🔄 forduló', 'unexplained': '❓ magyarázatlan'}
+        ts = tm.get(self._anomaly_type, '?')
+        rs = ('<span style="color:#ff4444;font-weight:bold">⚠ rare</span>'
+              if self._rare else '<span style="color:#66ccff">normál</span>')
+        self._param_state.setText(
+            f"<b style='color:#00d2ff'>🏷️ ÁLLAPOT INFORMÁCIÓ</b><br>"
+            f"Aktuális: <b style='color:#00ff88'>{self._state_name}</b> "
+            f"(conf=<span style='color:#66ccff'>{self._state_conf:.2f}</span>)<br>"
+            f"Alt: <b style='color:#ffcc00'>{self._alt_name}</b> "
+            f"(prob=<span style='color:#ff4444'>{ap*100:.0f}%</span>) | "
+            f"átmenet: {rs}<br>"
+            f"LL: <b style='color:#fff'>{self._hmm_ll:.1f}</b> "
+            f"(alacsony=szokatlan) | típus: <b style='color:#aa44ff'>{ts}</b><br>"
+            f"<span style='color:#888;font-size:9px'>"
+            f"<b>Magyarázat:</b> Aktuális=legvalószínűbb HMM állapot (pl. bull_strong). "
+            f"Alt=2. legvalószínűbb állapot (&gt;30%=csapda gyanú, manipuláció!). "
+            f"LL=log-likelihood (alacsony=szokatlan megfigyelés). "
+            f"Rare=ritka átmenet (anomália jel). Típus=anomália besorolás.<br>"
+            f"<b>Példa:</b> bull_strong (conf=0.87) + alt=bear_weak 12% → stabil trend. "
+            f"Ha alt >30% → watch out, lehetséges forduló/csapda. "
+            f"Ha rare=True → ritka átmenet történt, fokozott figyelem!"
+            f"</span>")
+        # ⑥ Score hozzájárulás
+        tsafe = total if total > 1e-9 else 1e-9
+        lp, tp_, op = ll_c/tsafe*100, tr_c/tsafe*100, osc_c/tsafe*100
+        lb, tb, ob = int(lp/5), int(tp_/5), int(op/5)
+        dom = max([('LL', ll_c, '#44ff88'), ('Trans', tr_c, '#66ccff'),
+                   ('Osc', osc_c, '#aa44ff')], key=lambda x: x[1])
+        self._param_contrib.setText(
+            f"<b style='color:#00d2ff'>📈 SCORE HOZZÁJÁRULÁS</b><br>"
+            f"LL    <span style='font-family:monospace;color:#44ff88'>"
+            f"{'█'*lb}{'░'*(20-lb)}</span> {ll_c:.3f} ({lp:.1f}%)<br>"
+            f"Trans <span style='font-family:monospace;color:#66ccff'>"
+            f"{'█'*tb}{'░'*(20-tb)}</span> {tr_c:.3f} ({tp_:.1f}%)<br>"
+            f"Osc   <span style='font-family:monospace;color:#aa44ff'>"
+            f"{'█'*ob}{'░'*(20-ob)}</span> {osc_c:.3f} ({op:.1f}%) "
+            f"<b style='color:{dom[2]}'>◀ DOMINÁNS</b><br>"
+            f"────────────────────────<br>"
+            f"ÖSSZEN: <b style='color:#fff;font-size:13px'>{total:.3f}</b> → {st}<br>"
+            f"<span style='color:#888;font-size:9px'>"
+            f"<b>Magyarázat:</b> LL dominancia → szokatlan minta (hír/esemény hatás). "
+            f"Trans dominancia → ritka átmenet (strukturális rezsim váltás). "
+            f"Osc dominancia → choppy piac (manipuláció gyanú).<br>"
+            f"<b>Példa:</b> Osc 32.7% domináns → a piac choppy/oszcilláló. "
+            f"Ha LL dominálna → hír/esemény okozta az anomáliát. "
+            f"Ha Trans → strukturális rezsim váltás történik (trend→range vagy fordítva)."
+            f"</span>")
 

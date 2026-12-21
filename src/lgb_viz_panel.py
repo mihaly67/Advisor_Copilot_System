@@ -16,19 +16,20 @@ import sys, os, json, time
 import zmq
 import numpy as np
 from collections import deque
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                               QHBoxLayout, QLabel, QTabWidget)
-from PyQt5.QtCore import QThread, pyqtSignal, Qt, QTimer
+from PyQt6.QtCore import QThread, pyqtSignal, Qt, QTimer
+os.environ.setdefault('PYQTGRAPH_QT_LIB', 'PyQt6')   # pyqtgraph → PyQt6 binding
 import pyqtgraph as pg
 
 # ─── GPU / OpenGL beállítások (ugyanaz a minta, mint TV chart + HMM panel) ───
 # Qt Desktop OpenGL backend: NVIDIA driver-ös GL context (P4000/P2000)
 if os.environ.get("HUD_NO_GPU", "0") != "1":
-    QApplication.setAttribute(Qt.AA_UseDesktopOpenGL)
-    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseDesktopOpenGL)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     os.environ["QT_OPENGL"] = "desktop"
 else:
-    QApplication.setAttribute(Qt.AA_UseSoftwareOpenGL)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseSoftwareOpenGL)
 
 # pyqtgraph OpenGL gyorsítás: PlotWidget → QOpenGLWidget (PyOpenGL kell hozzá)
 pg.setConfigOption('background', '#0d0d0d')
@@ -112,21 +113,21 @@ class LGBVizPanel(QMainWindow):
     def _build_info_bar(self, layout):
         info = QHBoxLayout()
         self.title_label = QLabel("⏳ LGBM Viz Panel — várakozás ZMQ (port 5557)...")
-        self.title_label.setTextFormat(Qt.RichText)
+        self.title_label.setTextFormat(Qt.TextFormat.RichText)
         self.title_label.setStyleSheet(
             "color: #fff; font-size: 16px; font-weight: bold; padding: 4px 10px; "
             "background-color: #0a0a0a; border: 1px solid #2962ff; border-radius: 4px;")
         info.addWidget(self.title_label, stretch=3)
 
         self.signal_label = QLabel("Signal: ---")
-        self.signal_label.setTextFormat(Qt.RichText)
+        self.signal_label.setTextFormat(Qt.TextFormat.RichText)
         self.signal_label.setStyleSheet(
             "color: #888; font-size: 14px; font-weight: bold; padding: 3px 10px; "
             "background-color: #0a0a0a; border: 1px solid #333; border-radius: 4px;")
         info.addWidget(self.signal_label, stretch=2)
 
         self.regime_label = QLabel("Regime: ---")
-        self.regime_label.setTextFormat(Qt.RichText)
+        self.regime_label.setTextFormat(Qt.TextFormat.RichText)
         self.regime_label.setStyleSheet(
             "color: #888; font-size: 14px; font-weight: bold; padding: 3px 10px; "
             "background-color: #0a0a0a; border: 1px solid #333; border-radius: 4px;")
@@ -157,10 +158,10 @@ class LGBVizPanel(QMainWindow):
         plot.getAxis('left').setPen('#444')
         plot.getAxis('bottom').setPen('#444')
         # Küszöb vonal 0.45
-        thr = pg.InfiniteLine(pos=0.45, angle=0, pen=pg.mkPen('#ffcc00', width=1, style=Qt.DashLine))
+        thr = pg.InfiniteLine(pos=0.45, angle=0, pen=pg.mkPen('#ffcc00', width=1, style=Qt.PenStyle.DashLine))
         plot.addItem(thr)
         # Semleges vonal 0.470 (közép a tartományon belül)
-        mid = pg.InfiniteLine(pos=0.470, angle=0, pen=pg.mkPen('#333', width=1, style=Qt.DotLine))
+        mid = pg.InfiniteLine(pos=0.470, angle=0, pen=pg.mkPen('#333', width=1, style=Qt.PenStyle.DotLine))
         plot.addItem(mid)
         return plot
 
@@ -307,4 +308,4 @@ if __name__ == '__main__':
     app.setStyle('Fusion')
     panel = LGBVizPanel()
     panel.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())

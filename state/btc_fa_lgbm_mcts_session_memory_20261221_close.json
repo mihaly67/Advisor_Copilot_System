@@ -1,0 +1,150 @@
+{
+  "schema_version": "1.3",
+  "closed_at_cet": "2026-12-21T17:00:00+01:00",
+  "instrument": "BTCUSD",
+  "account_demo": "53141920",
+  "decision": "CLOSE_SEASON_DECOMMISSION_VPS_MIGRATE_TO_MX1_Z440",
+  "handoff_markdown": "/data/LGBM_copilot/state/session_20261221_1700_btcusd_vps_forensics_mx1_migration_handoff.md",
+  "previous_handoff_markdown": "/data/LGBM_copilot/state/session_20261218_1715_btcusd_v5_c1_big_corpus_tv_fix_close_handoff.md",
+  "verdicts": {
+    "vps_verdict": "UNUSABLE_DECOMMISSION_L2_SALVAGE_ONLY",
+    "local_jules_verdict": "USABLE_CLEAN_BENCHMARK"
+  },
+  "vps_forensics_20261219_20261221": {
+    "host": "5.189.163.88",
+    "hostname": "vmi2665315",
+    "hardware": {
+      "cpu": "8 vCPU AMD EPYC (KVM)",
+      "ram_gb": 24,
+      "gpu": "NONE (QEMU Device 1234:1111 software VGA)"
+    },
+    "trader_still_running_at_close": true,
+    "trader_pid_at_close": 1466740,
+    "live_snapshot_1618_cet": {
+      "balance": 3158160.11,
+      "equity": 3158160.63,
+      "open_pos": 1,
+      "net_pl": 0.53,
+      "trading_enabled": true,
+      "nsa_sigint_fresh": false,
+      "nsa_sigint_age_s": 174476.27,
+      "nn_ob_fresh": false
+    },
+    "root_causes": {
+      "sigint_dead_since_cet": "2026-12-19 15:50:22",
+      "sigint_dead_hours": 48.5,
+      "watchdog_monitors_sigint": false,
+      "load_avg": 8.52,
+      "top_cpu_pct": {
+        "advisor_window_py": 103.0,
+        "terminal64_exe": 100.0,
+        "wineserver": 53.5,
+        "hmm_viz_panel_py": 35.6,
+        "copilot_panel_py": 30.7,
+        "indicator_panel_py": 20.8,
+        "qtwebengine_process": 17.0,
+        "tv_chart_standalone_py": 7.9
+      },
+      "ea_tick_stalls_15s_plus": true,
+      "chart_errors_log_kb": 717
+    },
+    "reference_only_47h5_pure_bot_episodes": {
+      "span_cet": "2026-12-19 16:40 -> 2026-12-21 16:18",
+      "episodes": 61,
+      "wins": 31,
+      "losses": 30,
+      "win_rate_pct": 50.8,
+      "sum_win_usd": 22.17,
+      "sum_loss_usd": -28.72,
+      "net_usd": -6.55,
+      "profit_factor": 0.77,
+      "max_dd_usd": 8.62,
+      "avg_win_usd": 0.72,
+      "avg_win_mfe_usd": 1.06,
+      "avg_win_hold_s": 884,
+      "avg_loss_usd": -0.96,
+      "avg_loss_mfe_usd": 0.27,
+      "avg_loss_mae_usd": -0.97,
+      "avg_loss_hold_s": 735,
+      "realized_rr": 0.75,
+      "max_pend": 0,
+      "pb_switches": 6153,
+      "t0_wave_closes": 10,
+      "t0_wave_avg_usd": 0.60,
+      "sl_resets": 0,
+      "losses_once_gte_040_usd": 11,
+      "losses_never_gte_020_doa": 17,
+      "wins_mfe_gte_100_n": 11,
+      "wins_mfe_gte_100_avg_giveback_usd": 0.59
+    },
+    "salvage_file": {
+      "remote_path": "/data/LGBM_copilot/logs/btc_nsa_sigint_leadlag_fa_lgbm_mcts.jsonl",
+      "size_mb": 544.5,
+      "span_cet": "2026-12-14 23:51 -> 2026-12-19 15:50",
+      "requires_gap_integrity_audit": true
+    }
+  },
+  "local_jules_benchmarks": {
+    "hardware": {
+      "model": "HP Z440",
+      "cpu": "Intel Xeon E5-2673 v4 (20c/40t, 2.30 GHz)",
+      "ram": "64 GB (8x8 GB)",
+      "gpus": ["Quadro P4000 8192 MiB", "Quadro P2000 5120 MiB"]
+    },
+    "oos_evolution": {
+      "v5_c1": {"dev_pnl": -3.65, "dev_dd": 19.20, "holdout_pnl": -20.28, "holdout_dd": 28.96, "holdout_pos": "3/6", "holdout_wr": 51.8, "holdout_rr": 0.88},
+      "v6_0": {"dev_pnl": -1.21, "dev_dd": 21.93, "holdout_pnl": -17.91, "holdout_dd": 27.74, "holdout_pos": "3/6", "holdout_wr": 52.4, "holdout_rr": 0.86},
+      "v6_1": {"dev_pnl": 10.79, "dev_dd": 19.57, "holdout_pnl": 14.24, "holdout_dd": 18.75, "holdout_pos": "4/6", "holdout_wr": 51.3, "holdout_rr": 1.02},
+      "v6_2": {"dev_pnl": 13.07, "dev_dd": 18.48, "holdout_pnl": 12.41, "holdout_dd": 14.99, "holdout_pos": "4/6", "holdout_wr": 56.1, "holdout_rr": 0.82},
+      "v6_3": {"dev_pnl": 25.65, "dev_dd": 25.07, "holdout_pnl": 14.71, "holdout_dd": 16.50, "holdout_pos": "5/6", "holdout_wr": 59.3, "holdout_rr": 0.78},
+      "v6_4_holdout": {"pnl": 17.20, "dd": 16.50, "pos": "5/6", "wr": 59.5, "rr": 0.78, "report": "/data/LGBM_copilot/state/btc_commander_v6_4_holdout_report.json"},
+      "v6_5_dev": {"pnl": 20.38, "dd": 25.02, "pos": "2/6", "wr": 48.7, "rr": 0.68, "report": "/data/LGBM_copilot/state/btc_commander_v6_5_dev_report.json"}
+    },
+    "live_demo_53141920": {
+      "dec18_0200_0733_v5_c1_pure_bot": {"hours": 5.5, "pnl": 5.77, "wr": 64.2, "rr": 0.62, "sl_resets": 0},
+      "s05_dec18_1911_2254_pure_bot_chop": {"hours": 3.72, "pnl": -9.87, "dd": 14.15, "max_pos": 3, "chop_1900_2059_pnl": -10.81, "ea_tcp5556_outage_min": 57},
+      "s06a_dec18_2353_dec19_0859_pure_bot_sleep": {"hours": 9.09, "pnl": 3.13, "dd": 5.07, "max_pos": 2, "max_pend": 1, "rally_0200_0259_pnl": 7.12, "rally_wr": 85.7, "drift_0300_0859_pnl": -0.10},
+      "s06c_dec19_1000_1059_pure_bot_flat": {"hours": 1.0, "pnl": -4.82, "wins": 0, "losses": 5},
+      "s06b_dec19_0900_0959_human_plus_wingman": {"pnl": 36.70, "max_pos": 39, "t3_18_plus_pnl": 30.13},
+      "s06d_dec19_1100_1249_human_plus_wingman": {"pnl": 31.27, "dd": 27.06}
+    },
+    "local_sigint_log": {
+      "path": "/data/LGBM_copilot/logs/btc_nsa_sigint_leadlag_fa_lgbm_mcts.jsonl",
+      "size_mb": 425
+    }
+  },
+  "confirmed_strategy_issues": [
+    "Unnecessary chop/range entries: OOS 4_CHOP_RANGE -$14.64 (BLITZ_RAID_L1 31.8% WR), H3_TREND_DOWN -$11.65; local live 12-18 19:00-20:59 -$10.81 (34.8% WR) and 12-19 10:00 0W/5L",
+    "Exit & R:R asymmetry (0.68-0.78): HARD_COUNTER_CUT + FLANK_PRUNE -$155.56 Holdout / -$179.78 Dev (cut_thr_macro -$2.20, cut_thr_abs -$2.60) vs T0_WAVE_TP/BASKET_TRAIL +$0.60-$1.35",
+    "Missing early BE-SL shield (+$0.35-$0.40 -> BE+$0.05) and slow DOA cuts (11/30 VPS losses hit +$0.40..+$0.71 before losing; 17/30 never hit +$0.20 with 735s avg hold)",
+    "Under-sized autonomous trend capture (maxPos=1 even on +$759..+$1295 rallies), large winner giveback (avg $0.59 for MFE>=$1.00), excessive pb_switches (500-1007 per 6h)",
+    "v6.4/v6.5 regression in 6_LIVE_DEC15_L2 window: 0 trades (AZINCOURT_HOLD 8058/9000 ticks) vs v6.3 +$8.76"
+  ],
+  "confirmed_infra_bugs": [
+    "tv_chart_standalone.py: 45s attachPrimitive/setMarkers JS TypeError -> exit 137 crash",
+    "advisor_window.py: 103% CPU spin without hardware GPU",
+    "scalper_watchdog.py: does not monitor/restart btc_nsa_sigint_orderbook_fa_lgbm_mcts.py or reconnect MT5 EA TCP 5556",
+    "btc_eval_multiday_oos_arena.py: leaked 224 relative-ts rows into live copilot_decisions_BTCUSD.jsonl",
+    "human_feedback_log.jsonl: duplicate seq re-logged on every restart (10x local, 8x VPS)"
+  ],
+  "mx1_hardware": {
+    "model": "HP Z440",
+    "ssh_lan": "mx-1 (192.168.1.105)",
+    "ssh_tailscale": "mx-1-tailscale (100.118.197.74)",
+    "user": "misi",
+    "os": "Debian 12 Bookworm (6.1.0-35-amd64)",
+    "cpu": "Intel Xeon E5-2640 v4 (10c/20t, 2.40 GHz base, 3.40 GHz max turbo, ondemand 1.20 GHz idle, 23-24C core / 31C pkg)",
+    "cpu_decision": "KEEP E5-2640 v4 (do NOT swap to 2618L/2628L/2650L due to single-thread clock sensitivity of MT5/Wine/Python GIL)",
+    "ram_current": "64 GB (4x16 GB)",
+    "ram_future_swap_plan": "Swap with Jules later: Jules gets 4x16 GB (64 GB quad-channel + 4 free slots), mx-1 gets 4x8 GB (32 GB quad-channel)",
+    "gpu": "NVIDIA NVS 310 (GF119, nouveau, 42C, 19W) - keep for now",
+    "storage_current": "120 GB (111.8 GiB) Intenso SATA SSD (/ 54 GB free, /home 30 GB free)",
+    "storage_pending": "User installing 250 GB SSD alongside for /data mount"
+  },
+  "next_season_roadmap": [
+    {"priority": "P1", "task": "Format/mount new 250 GB SSD on mx-1 as /data; salvage 544.5 MB VPS SIGINT log + gap-audit; cleanly stop VPS trader (PID 1466740), watchdog & MT5/GUIs; install clean mx-1 demo trader stack (CPU venv, Wine/MT5, /data/LGBM_copilot, SIGINT watchdog, logrotate)"},
+    {"priority": "P2", "task": "Fix infra bugs: tv_chart attachPrimitive/setMarkers JS crash, advisor_window CPU, scalper_watchdog SIGINT supervision & EA TCP 5556 reconnect alert, isolate decision log in btc_eval_multiday_oos_arena.py, dedupe human_feedback_log.jsonl seq"},
+    {"priority": "P3", "task": "Commander v6.6 surgical upgrade gated on 6+6 Dev + Blind Holdout OOS: early BE-SL shield (+$0.35-$0.40 -> BE+$0.05), tighter DOA/HARD_COUNTER_CUT (-$1.15..-$1.35), real mh_eff_30m/60m + 2-loss chop cooldown, BE-protected BLITZ_PYRAMID_L2, L2 hysteresis, fix 6_LIVE_DEC15_L2 0-trade regression"},
+    {"priority": "P4", "task": "Merge local 425 MB + gap-verified VPS 544.5 MB Deep-L2 SIGINT corpus -> retrain 30-dim btc_ob_seq_net.pt & Commander -> B2 vs B1 blind A/B gate"}
+  ]
+}

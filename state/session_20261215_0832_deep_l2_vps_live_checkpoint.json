@@ -1,0 +1,53 @@
+{
+  "timestamp_cet": "2026-12-15T08:32:00+01:00",
+  "milestone": "Deep-L2 30-dim Pure-TCN + Blind OOS A/B Gate + VPS Live Start + Pre-SMC-Cleanup Backup",
+  "dataset_deep_l2_8h": {
+    "frames_1s": 29846,
+    "span_cet": "2026-12-14 23:18:41 -> 2026-12-15 07:36:06",
+    "gaps_gt_10s": 0,
+    "btc_range_usd": [44032.7, 46351.1]
+  },
+  "promoted_models": {
+    "commander_pkl": "/data/LGBM_copilot/models/btc_fa_lgbm_mcts_commander.pkl",
+    "neural_ob_pt": "/data/LGBM_copilot/models/btc_ob_seq_net.pt",
+    "neural_ob_backup_18d": "/data/LGBM_copilot/models/btc_ob_seq_net_shallow18.pt.bak",
+    "tcn_30d_params": 27054,
+    "zero_leakage_fut_corrupt_diff": 0.0,
+    "cpu_latency_ms": 1.062,
+    "val_auc_180s": 0.6705,
+    "blind_test_auc_180s": 0.5758,
+    "blind_test_reg_corr_180s": 0.0853
+  },
+  "blind_oos_ab_gate_0516_0736": {
+    "report_path": "/data/LGBM_copilot/state/btc_deep_l2_commander_ab_report.json",
+    "A_baseline": {"pnl": -4.016, "max_dd": 5.74, "win_rate": 56.9, "trades": 58},
+    "B1_veto_only": {"pnl": -3.58, "max_dd": 7.391, "win_rate": 53.7, "trades": 54},
+    "B2_full_deep_l2_nn_on": {"pnl": 5.143, "max_dd": 3.858, "win_rate": 67.2, "trades": 67, "l2_ms": 1.071, "nn_ms": 1.244},
+    "nn_ob_use_in_decisions": true
+  },
+  "verification_suite": {
+    "script": "/data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/test_offensive_upgrade_btc.py",
+    "tests_passed": "7/7 (100%)"
+  },
+  "vps_live_state": {
+    "host": "5.189.163.88",
+    "mt5_ping_ms": 86.93,
+    "local_mt5_ping_ms": 122.34,
+    "binance_ping_ms": 11.9,
+    "bybit_ping_ms": 8.03,
+    "zmq_bridge_ms": "50-81 ms",
+    "trader_pid": 2230849,
+    "collector_pid": 1829975,
+    "mt5_pid": 1528575,
+    "trading_enabled": true,
+    "killzone_only": false,
+    "config_ack_seq": 1797318431726,
+    "demo_balance_usd": 875948.75
+  },
+  "backups_created": [
+    "/data/LGBM_copilot/src/htf_advisor/chart_overlay_layer.py.bak_20261215_pre_smc_cleanup",
+    "/data/LGBM_copilot/src/htf_advisor/smc_engine.py.bak_20261215_pre_smc_cleanup",
+    "/data/LGBM_copilot/src/tv_chart_standalone.py.bak_20261215_pre_smc_cleanup",
+    "/data/LGBM_copilot/src/copilot_panel.py.bak_20261215_pre_smc_cleanup"
+  ]
+}

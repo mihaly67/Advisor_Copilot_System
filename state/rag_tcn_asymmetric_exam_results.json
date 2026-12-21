@@ -1,0 +1,95 @@
+{
+  "2m": {
+    "timeframe": "2m",
+    "n_oos": 3187,
+    "oos_auc": 0.5364,
+    "val_auc": 0.5054,
+    "pt_mult": 1.5,
+    "sl_mult": 1.0,
+    "max_bars": 15,
+    "thresholds": [
+      {
+        "threshold": 0.35,
+        "trades": 2058,
+        "longs": 1064,
+        "shorts": 994,
+        "winrate": 53.49,
+        "profit_factor": 1.72,
+        "ev_atr": 0.337,
+        "accuracy": 41.74
+      },
+      {
+        "threshold": 0.4,
+        "trades": 128,
+        "longs": 69,
+        "shorts": 59,
+        "winrate": 63.11,
+        "profit_factor": 2.57,
+        "ev_atr": 0.578,
+        "accuracy": 50.78
+      }
+    ]
+  },
+  "3m": {
+    "timeframe": "3m",
+    "n_oos": 2251,
+    "oos_auc": 0.5006,
+    "val_auc": 0.5092,
+    "pt_mult": 1.5,
+    "sl_mult": 1.0,
+    "max_bars": 15,
+    "thresholds": [
+      {
+        "threshold": 0.35,
+        "trades": 1411,
+        "longs": 722,
+        "shorts": 689,
+        "winrate": 49.77,
+        "profit_factor": 1.49,
+        "ev_atr": 0.244,
+        "accuracy": 38.77
+      },
+      {
+        "threshold": 0.4,
+        "trades": 76,
+        "longs": 45,
+        "shorts": 31,
+        "winrate": 53.7,
+        "profit_factor": 1.74,
+        "ev_atr": 0.343,
+        "accuracy": 38.16
+      },
+      {
+        "threshold": 0.45,
+        "trades": 1,
+        "longs": 1,
+        "shorts": 0,
+        "winrate": 100.0,
+        "profit_factor": 99.0,
+        "ev_atr": 1.5,
+        "accuracy": 100.0
+      }
+    ]
+  },
+  "5m": {
+    "timeframe": "5m",
+    "n_oos": 1367,
+    "oos_auc": 0.4946,
+    "val_auc": 0.5136,
+    "pt_mult": 1.5,
+    "sl_mult": 1.0,
+    "max_bars": 15,
+    "thresholds": [
+      {
+        "threshold": 0.35,
+        "trades": 440,
+        "longs": 170,
+        "shorts": 270,
+        "winrate": 45.51,
+        "profit_factor": 1.25,
+        "ev_atr": 0.138,
+        "accuracy": 34.55
+      }
+    ]
+  }
+}

@@ -33,7 +33,7 @@ from scalper_copilot_v6 import (
     load_ticks, make_dollar_bars, build_features, label_tbm,
     cusum_filter, regime_filter,
     DATA_DIR, MODEL_DIR, CHART_DIR, DOLLAR_THR, HORIZON_SEC, HORIZON_NAMES,
-    PROFIT_MULT, STOP_MULT, SEED
+    PROFIT_MULT, STOP_MULT, SEED, TRAINING_FILE, INST
 )
 
 N_TRIALS = 80
@@ -201,7 +201,7 @@ def create_objective(bars, feat_df, feat_cols, horizon_sec, horizon_name):
 # ═══════════════════════════════════════════════════════════════
 if __name__ == '__main__':
     ts_total = datetime.now()
-    train_path = DATA_DIR / 'BTCUSD_training_tick.csv'
+    train_path = DATA_DIR / TRAINING_FILE
     bars, feat_df, feat_cols = prepare_data(train_path)
     
     best_params_all = {}
@@ -255,7 +255,7 @@ if __name__ == '__main__':
                                        'constraints': dict(best.constraints)}
     
     # Save best params
-    bp_path = CHART_DIR / 'optuna_v7_best_params.json'
+    bp_path = CHART_DIR / f'optuna_v7_{INST}_best_params.json'
     bp_path.write_text(json.dumps(best_params_all, indent=2, default=str))
     print(f"\n💾 Best params: {bp_path}")
     

@@ -242,8 +242,14 @@ def run_replay(
         MCTSTacticalSimulator.warmup()
 
     peak_eq = initial_balance
+    peak_bal = initial_balance
     max_dd = 0.0
     max_dd_pct = 0.0
+    max_bal_dd = 0.0
+    balance_guard_active = False
+    is_micro = initial_balance <= 300.0
+    eq_dd_lim = 3.0 if is_micro else 40.0
+    bal_pl_lim = -2.0 if is_micro else -25.0
     trail_active = False
     trail_peak = 0.0
     deployed = False
@@ -340,10 +346,20 @@ def run_replay(
 
         if equity > peak_eq:
             peak_eq = equity
+        if broker.balance > peak_bal:
+            peak_bal = broker.balance
         dd = peak_eq - equity
+        bal_dd = peak_bal - broker.balance
         if dd > max_dd:
             max_dd = dd
             max_dd_pct = (dd / peak_eq) * 100.0 if peak_eq > 0 else 0.0
+        if bal_dd > max_bal_dd:
+            max_bal_dd = bal_dd
+        balance_guard_active = (
+            dd >= eq_dd_lim
+            or bal_dd >= eq_dd_lim
+            or (broker.balance - initial_balance) <= bal_pl_lim
+        )
 
         if len(live_pos) == 0:
             trail_active = False
@@ -390,17 +406,22 @@ def run_replay(
 
         # 2. Bunker-szűrő + Sniper indulás
         if not deployed and len(live_pos) == 0:
+            bait.record_tick(bid, ask, now_ts)
             _, _, cur_sigma = bait.compute_micro_kinematics()
-            if not in_sweep and (bias == "NEUTRAL" or cur_sigma < bunker_min_sigma):
+            if (bias == "NEUTRAL" and not in_sweep) or (cur_sigma < bunker_min_sigma and not in_sweep):
                 bunker_skips += 1
                 continue
             sniper_dir = "BUY" if bias == "BULLISH" else ("SELL" if bias == "BEARISH" else "BUY")
-            s_lot = lot_max if (bias != "NEUTRAL" and in_sweep) else lot_min
+            s_lot = lot_min if (is_micro or balance_guard_active) else (lot_max if (bias != "NEUTRAL" and in_sweep) else lot_min)
             opp_dir = "SELL" if sniper_dir == "BUY" else "BUY"
             broker.enqueue_command(f"MARKET_{sniper_dir}|{s_lot:.2f}", now_ts)
-            broker.enqueue_command("SET_MODE|LIMIT", now_ts)
-            broker.enqueue_command(f"SET_PARAMS|{lot_min:.2f}|1.00|1.20|1|12.00", now_ts)
-            broker.enqueue_command(f"FIREGRID|{opp_dir}|{lot_min:.2f}", now_ts)
+            strong_one_way = (bias != "NEUTRAL") and (
+                balance_guard_active or (use_mcts and mtf_drift.get("strength", 0.0) >= 0.48)
+            )
+            if not strong_one_way:
+                broker.enqueue_command("SET_MODE|LIMIT", now_ts)
+                broker.enqueue_command(f"SET_PARAMS|{lot_min:.2f}|1.00|1.20|1|12.00", now_ts)
+                broker.enqueue_command(f"FIREGRID|{opp_dir}|{lot_min:.2f}", now_ts)
             deployed = True
             continue
 
@@ -422,10 +443,13 @@ def run_replay(
         )
         veto_c = bool(use_mcts and mcts_decision.get("veto_counter", False))
         mtf_b = mtf_drift.get("bias", "NEUTRAL")
+        active_block_bias = mtf_b if (veto_c and mtf_b in ("BULLISH", "BEARISH")) else (
+            bias if bias in ("BULLISH", "BEARISH") else "NEUTRAL"
+        )
         for bc in bait_cmds:
             parts_bc = bc.split("|")
             op_bc = parts_bc[0]
-            if veto_c and mtf_b in ("BULLISH", "BEARISH"):
+            if active_block_bias in ("BULLISH", "BEARISH"):
                 cmd_side = None
                 if op_bc == "MARKET_BUY" or op_bc.startswith("BUY_"):
                     cmd_side = "BUY"
@@ -433,7 +457,7 @@ def run_replay(
                     cmd_side = "SELL"
                 elif op_bc == "FIREGRID" and len(parts_bc) >= 2:
                     cmd_side = parts_bc[1].upper()
-                if (mtf_b == "BEARISH" and cmd_side == "BUY") or (mtf_b == "BULLISH" and cmd_side == "SELL"):
+                if (active_block_bias == "BEARISH" and cmd_side == "BUY") or (active_block_bias == "BULLISH" and cmd_side == "SELL"):
                     mcts_vetoes += 1
                     continue
             if op_bc in ("MARKET_BUY", "MARKET_SELL") and len(live_pos) >= max_pos:
@@ -482,8 +506,10 @@ def run_replay(
 
     return {
         "net_pl": net_pl,
+        "final_balance": round(broker.balance, 2),
         "final_equity": final_eq,
         "max_dd": round(max_dd, 2),
+        "max_bal_dd": round(max_bal_dd, 2),
         "max_dd_pct": round(max_dd_pct, 2),
         "trades": len(trades),
         "win_rate": win_rate,
@@ -532,21 +558,28 @@ def main():
     ap.add_argument("--max-pos", type=int, default=6)
     ap.add_argument("--optuna-trials", type=int, default=0)
     ap.add_argument("--no-mcts", action="store_true")
+    ap.add_argument("--start", default=None, help="Kezdő timestamp szűrő (pl. '2026-12-02 00:30:00')")
+    ap.add_argument("--end", default=None, help="Záró timestamp szűrő (pl. '2026-12-02 05:05:00')")
     args = ap.parse_args()
 
     df = pd.read_csv(args.csv)
     df = df[df["symbol"] == args.symbol].sort_values("timestamp").reset_index(drop=True)
+    if args.start:
+        df = df[df["timestamp"] >= args.start].reset_index(drop=True)
+    if args.end:
+        df = df[df["timestamp"] <= args.end].reset_index(drop=True)
     if len(df) < 100:
         print(f"Kevés adat ({len(df)} sor) a(z) {args.symbol} szimbólumhoz!")
         return
 
+    is_micro = args.balance <= 300.0
     best_params = {
-        "basket_tp": 3.50,
+        "basket_tp": 0.90 if is_micro else 3.50,
         "bunker_min_sigma": 0.12,
         "trail_giveback_pct": 0.25,
-        "wrong_cut_usd": 6.00,
-        "hard_cut_usd": 14.00,
-        "max_pos": args.max_pos,
+        "wrong_cut_usd": 1.20 if is_micro else 6.00,
+        "hard_cut_usd": 2.50 if is_micro else 14.00,
+        "max_pos": min(args.max_pos, 4) if is_micro else args.max_pos,
     }
 
     if args.optuna_trials > 0:
@@ -589,6 +622,7 @@ def main():
         tag = " (OOS)" if (args.optuna_trials > 0 and f >= args.folds // 2) else ""
         print(
             f"Fold {f+1}/{args.folds}{tag} [{t0} → {t1}] | Net: ${res['net_pl']:+.2f} | "
+            f"Bal: ${res['final_balance']:,.2f} (BalDD: ${res['max_bal_dd']:.2f}) | "
             f"MaxDD: ${res['max_dd']:.2f} ({res['max_dd_pct']:.2f}%) | Trades: {res['trades']} | "
             f"WinR: {res['win_rate']}% | PF: {res['profit_factor']} | "
             f"Bunker: {res['bunker_skips']} | TrailTP: {res['trail_closes']} | NormTP: {res['normal_tp_closes']} | "

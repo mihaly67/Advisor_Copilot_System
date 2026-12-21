@@ -21,7 +21,8 @@ from scalper_copilot_v6 import (
     cusum_filter, regime_filter,
     DATA_DIR, EXAM_DIR, MODEL_DIR, CHART_DIR, DOLLAR_THR,
     HORIZON_SEC, HORIZON_NAMES,
-    PROFIT_MULT, STOP_MULT, N_FOLD, SEED
+    PROFIT_MULT, STOP_MULT, N_FOLD, SEED,
+    INST, TRAINING_FILE, EXAM_FILE
 )
 
 # Inline helpers (same as optuna_v7)
@@ -77,9 +78,9 @@ def run_oos_v7(train_path, exam_path, hsec, hn, params):
     l2 = params['l2']
     cusum_mult = params['cusum_mult']
     h_thr = params['h_thr']
-    ts_thr = params['trend_str_thr']  # converted name
-    ts_elev = params['trend_str_elev']  # converted name
-    elev_amt = params['elev_amt']
+    ts_thr = params.get('ts_thr', params.get('trend_str_thr', 3.0))
+    ts_elev = params.get('ts_elev', params.get('trend_str_elev', 1.5))
+    elev_amt = params.get('elev_amt', 0.08)
     pt_m = params.get('pt_m', 0.5)
     sl_m = params.get('sl_m', 0.3)
     
@@ -200,12 +201,14 @@ def run_oos_v7(train_path, exam_path, hsec, hn, params):
 
 if __name__ == '__main__':
     ts0 = datetime.now()
-    train_path = DATA_DIR / 'BTCUSD_training_tick.csv'
-    exam_path = EXAM_DIR / 'BTCUSD_exam_tick.csv'
+    train_path = DATA_DIR / TRAINING_FILE
+    exam_path = EXAM_DIR / EXAM_FILE
     
-    optuna_file = CHART_DIR / 'optuna_v7_best_params.json'
+    optuna_file = CHART_DIR / f'optuna_v7_{INST}_best_params.json'
+    if not optuna_file.exists():
+        optuna_file = CHART_DIR / 'optuna_v7_best_params.json'
     optuna_all = json.loads(optuna_file.read_text())
-    print(f"  🏆 Optuna v7 params: {list(optuna_all.keys())}")
+    print(f"  🏆 Optuna v7 params ({INST}): {list(optuna_all.keys())}")
     
     results = []
     for hsec in HORIZON_SEC:

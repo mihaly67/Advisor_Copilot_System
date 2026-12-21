@@ -1,0 +1,97 @@
+{
+  "1m": {
+    "symbol": "BTCUSD",
+    "tf": "1m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 2715,
+    "oos_winrate": 51.79,
+    "oos_pf": 1.01,
+    "oos_net_atr": 13.9,
+    "oos_auc": 0.5557,
+    "head_distribution": [
+      34.7,
+      32.2,
+      33.1
+    ],
+    "trained_at": "2026-11-21T23:00:00Z"
+  },
+  "2m": {
+    "symbol": "BTCUSD",
+    "tf": "2m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 1322,
+    "oos_winrate": 48.41,
+    "oos_pf": 0.94,
+    "oos_net_atr": -36.4,
+    "oos_auc": 0.562,
+    "head_distribution": [
+      33.7,
+      33.5,
+      32.8
+    ],
+    "trained_at": "2026-11-21T23:01:00Z"
+  },
+  "3m": {
+    "symbol": "BTCUSD",
+    "tf": "3m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 995,
+    "oos_winrate": 47.04,
+    "oos_pf": 0.82,
+    "oos_net_atr": -85.0,
+    "oos_auc": 0.558,
+    "head_distribution": [
+      33.3,
+      32.9,
+      33.8
+    ],
+    "trained_at": "2026-11-21T23:01:49Z"
+  },
+  "5m": {
+    "symbol": "BTCUSD",
+    "tf": "5m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 608,
+    "oos_winrate": 48.85,
+    "oos_pf": 0.93,
+    "oos_net_atr": -18.8,
+    "oos_auc": 0.5717,
+    "head_distribution": [
+      31.8,
+      31.9,
+      36.3
+    ],
+    "trained_at": "2026-11-21T23:02:31Z"
+  },
+  "10m": {
+    "symbol": "BTCUSD",
+    "tf": "10m",
+    "type": "fast_micro",
+    "num_features": 10,
+    "num_heads": 3,
+    "seq_len": 4,
+    "oos_trades": 312,
+    "oos_winrate": 47.12,
+    "oos_pf": 0.85,
+    "oos_net_atr": -22.0,
+    "oos_auc": 0.5535,
+    "head_distribution": [
+      32.9,
+      33.6,
+      33.4
+    ],
+    "trained_at": "2026-11-21T23:03:07Z"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "2m": {
+    "tf": "2m",
+    "instrument": "XAUUSD",
+    "model_path": "/data/LGBM_copilot/models/tra_tcn_rag_2m.pt",
+    "scaler_path": "/data/LGBM_copilot/models/tra_tcn_scaler_rag_2m.pkl",
+    "val_auc": 0.5226929154826261,
+    "profit_factor": 2.072398190045249,
+    "winrate": 50.888888888888886,
+    "trades": 1456,
+    "wins": 458,
+    "losses": 442,
+    "net_pnl_atr": 426.6,
+    "pt_mult": 1.8,
+    "sl_mult": 0.8999999999999999,
+    "max_bars": 10,
+    "decision_threshold": 0.36,
+    "num_features": 9,
+    "features": [
+      "vol_adj_mom",
+      "mom_persist_15",
+      "ret_10",
+      "ret_20",
+      "obv_slope_14",
+      "vol_ma_ratio",
+      "garman_klass_vol",
+      "roll_spread",
+      "ema_dist_20"
+    ]
+  }
+}

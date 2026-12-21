@@ -1,0 +1,30 @@
+{
+  "symbol": "BTCUSD",
+  "best_trial_number": 5,
+  "best_fitness": -1.294792827660053,
+  "params": {
+    "feature_set": "standard_6",
+    "max_diag": 0.76,
+    "n_quantiles": 2000,
+    "tol": 9.33940128553535e-05,
+    "n_iter": 150,
+    "posterior_temp": 1.0,
+    "window": 10,
+    "anomaly_k": 2.1
+  },
+  "user_attrs": {
+    "anova_f": 82.75,
+    "avg_duration_bars": 4.17,
+    "bear_bull_spread": 1.005,
+    "oos_ll_bar": -6.514,
+    "train_ll": -379850.94
+  },
+  "expected_durations_bars": [
+    4.17,
+    4.17,
+    4.17,
+    4.17,
+    4.17,
+    4.17
+  ]
+}

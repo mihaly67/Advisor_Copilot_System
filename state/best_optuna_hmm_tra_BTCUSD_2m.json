@@ -1,0 +1,21 @@
+{
+  "trial_number": 2,
+  "fitness": 36.02298191213038,
+  "params": {
+    "max_bars": 4,
+    "pt_mult": 1.2000000000000002,
+    "sl_mult": 1.4000000000000001,
+    "tau": 0.25,
+    "hidden_size": 64,
+    "dropout": 0.15000000000000002,
+    "lr": 0.0014215933729837633,
+    "threshold": 0.35000000000000003
+  },
+  "user_attrs": {
+    "oos_net_atr": 32.5,
+    "oos_pf": 1.04,
+    "oos_trades": 1636,
+    "oos_winrate": 53.24,
+    "val_auc": 0.5752
+  }
+}

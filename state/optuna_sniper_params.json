@@ -1,0 +1,10 @@
+{
+  "min_score": 0.4,
+  "min_vel": 0.18,
+  "instant_cooldown": 75.0,
+  "basket_tp": 4.0,
+  "wrong_cut_usd": 6.5,
+  "trail_giveback_pct": 0.33,
+  "max_pos": 5,
+  "max_pend": 5
+}

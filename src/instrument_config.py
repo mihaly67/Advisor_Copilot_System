@@ -30,16 +30,15 @@ import os
 from pathlib import Path
 
 # --- INSTRUMENT VALASZTAS ---
-# Alapertelmezett: BTCUSD (backward compatibility - a meglevo BTCUSD rendszer
-# tovabbra is mukodik env valtozo nelkul).
+# Alapertelmezett: XAUUSD (Arany rendszer)
 # Az ertek uppercase-re van normalizalva, hogy 'xauusd' es 'XAUUSD' is mukodjon.
-INSTRUMENT = os.environ.get('INSTRUMENT', 'BTCUSD').upper()
-_VALID_INSTRUMENTS = ('BTCUSD', 'XAUUSD')
+INSTRUMENT = os.environ.get('INSTRUMENT', 'XAUUSD').upper()
+_VALID_INSTRUMENTS = ('BTCUSD', 'XAUUSD', 'US500', 'EURUSD')
 if INSTRUMENT not in _VALID_INSTRUMENTS:
     raise ValueError(
         f"Ismeretlen INSTRUMENT: {INSTRUMENT!r}. "
         f"Csak {', '.join(_VALID_INSTRUMENTS)} tamogatott. "
-        f"Pelda: INSTRUMENT=XAUUSD python3 scalper_shap_v6.py"
+        f"Pelda: INSTRUMENT=US500 python3 scalper_shap_v6.py"
     )
 
 # --- INSTRUMENT KONFIG TABLA ---
@@ -78,6 +77,28 @@ INSTRUMENT_CONFIG = {
         'training_file': 'XAUUSD_training_tick.csv',
         'exam_file': 'XAUUSD_exam_tick.csv',
         'model_prefix': 'XAUUSD',   # -> XAUUSD_v6_long_2min_shap.txt
+    },
+    'US500': {
+        'name': 'US500',
+        'dollar_thr': 45_000,       # ~$45K (ar ~$7500 -> ~6 tick/bar)
+        'profit_mult': 0.5,         # PT = 0.5xATR
+        'stop_mult': 0.3,           # SL = 0.3xATR
+        'price_init': 7500.0,       # US500 tartany (~6500-7800)
+        'mt5_tz_offset': 1,
+        'training_file': 'US500_training_tick.csv',
+        'exam_file': 'US500_exam_tick.csv',
+        'model_prefix': 'US500',    # -> US500_v6_long_2min_shap.txt
+    },
+    'EURUSD': {
+        'name': 'EURUSD',
+        'dollar_thr': 7.0,          # ~7.0 nyers osszegzes (ar ~1.12 -> ~6 tick/bar)
+        'profit_mult': 0.5,         # PT = 0.5xATR
+        'stop_mult': 0.3,           # SL = 0.3xATR
+        'price_init': 1.12000,      # EURUSD tartany (~1.1000-1.1500)
+        'mt5_tz_offset': 1,
+        'training_file': 'EURUSD_training_tick.csv',
+        'exam_file': 'EURUSD_exam_tick.csv',
+        'model_prefix': 'EURUSD',   # -> EURUSD_v6_long_2min_shap.txt
     },
 }
 

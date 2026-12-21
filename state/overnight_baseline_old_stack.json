@@ -1,0 +1,67 @@
+{
+  "dec07_09_oos": {
+    "tot": 156.91,
+    "avg": 5.23,
+    "med": 5.23,
+    "avg_dd": 5.62,
+    "max_dd": 12.79,
+    "cvar10": -4.79,
+    "calmar": 12.27,
+    "win_pct": 80.0,
+    "trades": 208,
+    "press": 65,
+    "sl": 0
+  },
+  "dec10_full": {
+    "tot": -6.05,
+    "avg": -6.05,
+    "med": -6.05,
+    "avg_dd": 16.74,
+    "max_dd": 16.74,
+    "cvar10": -6.05,
+    "calmar": -0.36,
+    "win_pct": 0.0,
+    "trades": 14,
+    "press": 0,
+    "sl": 0
+  },
+  "dec10_slices": {
+    "tot": -28.28,
+    "avg": -3.54,
+    "med": -4.28,
+    "avg_dd": 5.9,
+    "max_dd": 12.84,
+    "cvar10": -11.98,
+    "calmar": -2.2,
+    "win_pct": 12.5,
+    "trades": 20,
+    "press": 2,
+    "sl": 0
+  },
+  "adv_std": {
+    "tot": 59.75,
+    "avg": 2.99,
+    "med": 4.63,
+    "avg_dd": 7.8,
+    "max_dd": 19.71,
+    "cvar10": -14.2,
+    "calmar": 3.03,
+    "win_pct": 70.0,
+    "trades": 251,
+    "press": 127,
+    "sl": 0
+  },
+  "adv_plateau": {
+    "tot": 50.45,
+    "avg": 2.52,
+    "med": 0.18,
+    "avg_dd": 10.01,
+    "max_dd": 21.43,
+    "cvar10": -14.08,
+    "calmar": 2.35,
+    "win_pct": 55.0,
+    "trades": 363,
+    "press": 202,
+    "sl": 0
+  }
+}

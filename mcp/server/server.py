@@ -58,6 +58,7 @@ MAX_READ_SIZE = 64 * 1024  # 64KB
 ALLOWED_READ_ROOTS = [
     "/data/Brain",
     "/data/ml",
+    "/data/stats_ml",
     "/home/Jules/RAG_epito_ismeretek",
     "/data/mcp_server",
     "/data/MQL5",
@@ -520,6 +521,7 @@ def tool_rag_query(query: str, mode: str = "keyword", db: str = "ml", top_k: int
     import sqlite3 as _sqlite3
     CMAP = Path("/data/Brain/_qwen_analysis/concept_map.json")
     DB_ML = "/data/ml/_vectorized/ml_rag_v2.db"
+    DB_STATS = "/data/stats_ml/_vectorized/stats_rag.db"
     DB_BRAIN = "/data/Brain/_vectorized/brain_rag.db"
     
     if mode == "concept":
@@ -577,7 +579,12 @@ def tool_rag_query(query: str, mode: str = "keyword", db: str = "ml", top_k: int
             return f"HIBA: knowledge search: {e}"
     
     # Keyword mode
-    db_path = DB_ML if db == "ml" else DB_BRAIN
+    if db == "ml":
+        db_path = DB_ML
+    elif db in ("stats", "stats_ml"):
+        db_path = DB_STATS
+    else:
+        db_path = DB_BRAIN
     if not os.path.exists(db_path):
         return f"HIBA: DB nem található: {db_path}"
     conn = _sqlite3.connect(db_path)
@@ -697,7 +704,7 @@ def get_tool_definitions() -> list:
             "description": (
                 "RAG szemantikus keresés a tudástárban. Kétféle mód: "
                 "(1) --concept: koncept navigáció a concept_map.json-ből (Level 1). "
-                "(2) --keyword: kulcsszó keresés ml_rag_v2.db (333K ML chunk) vagy brain_rag.db (247K agentic chunk). "
+                "(2) --keyword: kulcsszó keresés ml_rag_v2.db (333K ML chunk), stats_rag.db (Pandas/NumPy/SciPy/Statsmodels/Pingouin/Scikit-learn) vagy brain_rag.db (247K agentic chunk). "
                 "Használat: rag_query(query='triple_barrier', mode='concept') vagy "
                 "rag_query(query='CUSUM filter', mode='keyword', db='ml', top_k=5)"
             ),
@@ -706,7 +713,7 @@ def get_tool_definitions() -> list:
                 "properties": {
                     "query": {"type": "string", "description": "Keresési kifejezés vagy koncept név"},
                     "mode": {"type": "string", "description": "'concept' vagy 'keyword' (default: keyword)", "default": "keyword"},
-                    "db": {"type": "string", "description": "'ml' vagy 'brain' (default: ml)", "default": "ml"},
+                    "db": {"type": "string", "description": "'ml', 'stats' vagy 'brain' (default: ml)", "default": "ml"},
                     "top_k": {"type": "integer", "description": "Találatok száma (default 5)", "default": 5},
                 },
                 "required": ["query"],
@@ -1585,9 +1592,9 @@ async def serve():
         description=(
             "RAG szemantikus keresés a tudástárban. "
             "mode='concept': koncept navigáció concept_map.json-ből. "
-            "mode='keyword': kulcsszó keresés ml_rag_v2.db vagy brain_rag.db-ből. "
+            "mode='keyword': kulcsszó keresés ml_rag_v2.db, stats_rag.db vagy brain_rag.db-ből. "
             "mode='knowledge': copilot tudástér keresés (döntési fák + kódsablonok + digestek). "
-            "db='ml' vagy db='brain'."
+            "db='ml', 'stats', vagy 'brain'."
         ),
     )
     def rag_query(query: str, mode: str = "keyword", db: str = "ml", top_k: int = 5) -> str:

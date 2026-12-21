@@ -1,0 +1,18 @@
+{
+  "trial_number": 2,
+  "fitness": 623.4793107202128,
+  "winrate": 55.37,
+  "profit_factor": 1.22,
+  "net_pnl_atr": 338.6,
+  "trades": 1228,
+  "params": {
+    "max_bars": 6,
+    "pt_mult": 1.1,
+    "sl_mult": 1.4000000000000001,
+    "tau": 0.3,
+    "hidden_size": 64,
+    "dropout": 0.15000000000000002,
+    "lr": 0.0015441983067378978,
+    "threshold": 0.35
+  }
+}
