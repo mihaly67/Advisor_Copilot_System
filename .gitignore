@@ -113,3 +113,23 @@ state/btc_nsa_sigint_orderbook*.json
 state/copilot_config_ack.json
 state/rl_feedback.json
 *.pid
+
+# Session 2026-12-29 cleanup — élő állapotok, kísérleti dumpok, cache meta, backupok
+*_backup_*.py
+data/v8_rl_cache/
+data/v9_cache/
+data/vps_archive_*/
+lab/*.html
+lab/*.json
+lab/mirror_mx1/
+state/academy_radar_live*.json
+state/bot_pendings_*.json
+state/v9_guerrilla_status.json
+state/wingman_academy_status.json
+state/wingman_academy_demo_state.json
+state/wingman_2h_session.json
+state/overnight_watch_*.md
+state/btc_*_dev_report.json
+state/btc_*_holdout_report.json
+state/btc_ob_seq_net_p4_report.json
+state/vps_sigint_corpus_audit_*.json
