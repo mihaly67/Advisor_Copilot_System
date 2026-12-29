@@ -44,6 +44,29 @@ def _price_decimals(price: float) -> int:
     return 2
 
 
+def _to_datetime_series(s: pd.Series) -> pd.Series:
+    """Safely convert Unix epoch (s/ms) or string/datetime Series to pandas datetime."""
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return s
+    if pd.api.types.is_numeric_dtype(s):
+        arr = pd.to_numeric(s, errors="coerce")
+        non_na = arr.dropna()
+        med = float(non_na.abs().median()) if not non_na.empty else 0.0
+        unit = "ms" if med > 1e12 else "s"
+        return pd.to_datetime(arr, unit=unit, errors="coerce")
+    return pd.to_datetime(s, errors="coerce")
+
+
+def _to_datetime_scalar(v: Any) -> pd.Timestamp:
+    """Safely convert a Unix epoch (s/ms) scalar or timestamp string to pd.Timestamp."""
+    if isinstance(v, (pd.Timestamp, np.datetime64)):
+        return pd.Timestamp(v)
+    if isinstance(v, (int, float, np.integer, np.floating)):
+        unit = "ms" if abs(float(v)) > 1e12 else "s"
+        return pd.to_datetime(v, unit=unit)
+    return pd.to_datetime(v)
+
+
 def _compute_realtime_trend_bias(df: pd.DataFrame, w_len: int, curr_price: float) -> str:
     """Valósidejű, nem-újrarajzoló trendfelismerő: ZLEMA(8)/EMA(21) + ATR-normalizált
     regressziós meredekség + Wilder +DI/-DI/ADX + aszimmetrikus pivot kitörés (left=3, right=1)."""
@@ -274,7 +297,7 @@ class SMCEngine:
         try:
             df_for_pdl = df_calc.copy()
             if "time" in df_for_pdl.columns:
-                df_for_pdl["time"] = pd.to_datetime(df_for_pdl["time"])
+                df_for_pdl["time"] = _to_datetime_series(df_for_pdl["time"])
                 df_for_pdl = df_for_pdl.set_index("time")
             pdl_df = lib_smc.previous_high_low(df_for_pdl, time_frame="1D")
             if pdl_df is not None and not pdl_df.empty:
@@ -924,6 +947,7 @@ class SMCEngine:
                         "level": lvl,
                         "start_time": t_start,
                         "swept_time": t_swept,
+                        "swept_index": int(swept_idx),
                         "swept_price": swept_price,
                         "depth": round(abs(swept_price - lvl), p_dec)
                     })
@@ -947,6 +971,7 @@ class SMCEngine:
                         "level": float(round(h_lvl, p_dec)),
                         "start_time": str(times[last_h]),
                         "swept_time": str(times[i]),
+                        "swept_index": int(i),
                         "swept_price": float(round(highs[i], p_dec)),
                         "depth": float(round(highs[i] - h_lvl, p_dec))
                     })
@@ -960,16 +985,30 @@ class SMCEngine:
                         "level": float(round(l_lvl, p_dec)),
                         "start_time": str(times[last_l]),
                         "swept_time": str(times[i]),
+                        "swept_index": int(i),
                         "swept_price": float(round(lows[i], p_dec)),
                         "depth": float(round(l_lvl - lows[i], p_dec))
                     })
+
+        if sweeps:
+            sweeps.sort(key=lambda s: int(s.get("swept_index", -1)))
+        sweep_dir = 0
+        if sweeps:
+            last_sw_item = sweeps[-1]
+            sw_idx_last = int(last_sw_item.get("swept_index", -1))
+            if sw_idx_last >= 0 and (w_len - 1 - sw_idx_last) <= 10:
+                sw_t = str(last_sw_item.get("type", ""))
+                if "SSL" in sw_t:
+                    sweep_dir = 1
+                elif "BSL" in sw_t:
+                    sweep_dir = -1
 
         # 6. Previous Day High & Low (PDH / PDL) kinyerése a teljes adathalmazból
         pdh_pdl = {}
         try:
             if len(df_work) >= 120 and "time" in df_work.columns:
                 df_ts = df_work.copy()
-                df_ts["dt"] = pd.to_datetime(df_ts["time"])
+                df_ts["dt"] = _to_datetime_series(df_ts["time"])
                 df_ts["date"] = df_ts["dt"].dt.date
                 dates = df_ts["date"].unique()
                 if len(dates) >= 2:
@@ -1078,7 +1117,7 @@ class SMCEngine:
         try:
             if "time" in df_work.columns:
                 df_work_ts = df_work.copy()
-                df_work_ts["dt"] = pd.to_datetime(df_work_ts["time"])
+                df_work_ts["dt"] = _to_datetime_series(df_work_ts["time"])
                 df_work_ts["date"] = df_work_ts["dt"].dt.date
                 today = df_work_ts["date"].iloc[-1]
                 asia_bars = df_work_ts[(df_work_ts["date"] == today) & (df_work_ts["dt"].dt.hour >= 0) & (df_work_ts["dt"].dt.hour < 6)]
@@ -1104,7 +1143,7 @@ class SMCEngine:
         killzone_status = "OFF-HOURS"
         try:
             if "time" in w.columns:
-                last_dt = pd.to_datetime(w["time"].iloc[-1])
+                last_dt = _to_datetime_scalar(w["time"].iloc[-1])
                 hr = last_dt.hour
                 minute = last_dt.minute
                 t_float = hr + minute / 60.0
@@ -1152,6 +1191,12 @@ class SMCEngine:
         local_atr = float(high_low_diff.rolling(14).mean().iloc[-1]) if len(high_low_diff) >= 14 else float(high_low_diff.mean())
         if local_atr <= 0 or np.isnan(local_atr):
             local_atr = max(float(w["high"].iloc[-1] - w["low"].iloc[-1]), curr_price * 0.0002, 1e-5)
+
+        # Attach normalized width_atr metadata to OBs and FVGs (raw top/bottom kept intact)
+        for _ob in micro_obs:
+            _ob["width_atr"] = float(round(max(0.0, _ob["top"] - _ob["bottom"]) / max(local_atr, 1e-6), 2))
+        for _fv in micro_fvgs:
+            _fv["width_atr"] = float(round(max(0.0, _fv["top"] - _fv["bottom"]) / max(local_atr, 1e-6), 2))
 
         # === 12. ICT KNOWLEDGE LIBRARY BŐVÍTÉSEK (MT, RB, VI, BPR, Macro/SB, TDO, 2022 Model) ===
         # 12a. OB Mean Threshold (MT = (open + close) / 2 kizárólag a gyertyatestre!)
@@ -1252,7 +1297,7 @@ class SMCEngine:
         ict_time_context = {"macro_window": None, "silver_bullet": None, "tdo_price": None, "ny0830_price": None}
         try:
             if "time" in w.columns and len(w) > 0:
-                last_dt = pd.to_datetime(w["time"].iloc[-1])
+                last_dt = _to_datetime_scalar(w["time"].iloc[-1])
                 # CET/CEST -> NY (CET - 6h)
                 ny_dt = last_dt - pd.Timedelta(hours=6)
                 ny_hhmm = ny_dt.hour * 60 + ny_dt.minute
@@ -1278,12 +1323,12 @@ class SMCEngine:
                         break
 
                 if "time" in df_work.columns and len(df_work) >= 30:
-                    dt_all = pd.to_datetime(df_work["time"]) - pd.Timedelta(hours=6)
+                    dt_all = _to_datetime_series(df_work["time"]) - pd.Timedelta(hours=6)
                     today_ny = ny_dt.date()
                     day_rows = df_work[dt_all.dt.date == today_ny]
                     if not day_rows.empty:
                         ict_time_context["tdo_price"] = float(round(day_rows["open"].iloc[0], 5))
-                        dt_day = pd.to_datetime(day_rows["time"]) - pd.Timedelta(hours=6)
+                        dt_day = _to_datetime_series(day_rows["time"]) - pd.Timedelta(hours=6)
                         ny830 = day_rows[(dt_day.dt.hour == 8) & (dt_day.dt.minute >= 30)]
                         if not ny830.empty:
                             ict_time_context["ny0830_price"] = float(round(ny830["open"].iloc[0], 5))
@@ -1345,6 +1390,7 @@ class SMCEngine:
             "swing_points": swing_points,
             "liquidity": liquidity,
             "sweeps": sweeps,
+            "sweep_dir": int(sweep_dir),
             "pdh_pdl": pdh_pdl,
             "swap_zones": swap_zones[-6:],
             "inversion_fvgs": inversion_fvgs[-4:],
@@ -1365,8 +1411,6 @@ class SMCEngine:
         }
         state_pred = evaluate_chart_state(w, out, curr_price)
         out["state_prediction"] = state_pred
-        if state_pred.get("direction") == "LONG":
-            out["local_bias"] = "BULLISH"
-        elif state_pred.get("direction") == "SHORT":
-            out["local_bias"] = "BEARISH"
+        out["chart_direction"] = state_pred.get("direction", "WAIT")
+        # Keep out["local_bias"] decoupled as the structural _compute_realtime_trend_bias() output
         return out

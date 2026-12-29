@@ -25,6 +25,11 @@ import zmq
 import pandas as pd
 from datetime import datetime, timedelta, timezone
 
+_SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+from commander_hud_formatter import format_commander_hud_html
+
 # ─── QtWebEngine GPU beállítások ───
 # HUD_NO_GPU=1: SOFTWARE RENDER (GPU kikapcsolva, de software rasterizer BEKAPCSOLVA)
 # MEGJEGYZÉS: korábban --disable-software-rasterizer is itt volt — az azonnali
@@ -72,7 +77,7 @@ else:
 sys.argv.append("--no-sandbox")
 
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QVBoxLayout,
-                              QWidget, QHBoxLayout, QLabel, QPushButton, QMenu)
+                              QWidget, QHBoxLayout, QLabel, QPushButton, QMenu, QSizePolicy)
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer, qInstallMessageHandler, QtMsgType
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -289,103 +294,9 @@ class TimeframeAggregator:
 
 
 def format_commander_hud_html(telemetry: Optional[Dict[str, Any]], now_ts: Optional[float] = None) -> str:
-    """Egyetlen soros Parancsnok-kivonat (Playbook, MTF/SMC, 30d Mély-L2 TCN 3p/5p, Deep-L2 DOM)."""
-    if not telemetry or not isinstance(telemetry, dict):
-        return (
-            "🎖️ <b>PARANCSNOK HUD:</b> <span style='color:#94a3b8;'>nincs aktív telemetria "
-            "(copilot_telemetry_BTCUSD.json várakozás)</span>"
-        )
-    ts_val = float(telemetry.get("timestamp", 0.0) or 0.0)
-    ref_now = float(time.time() if now_ts is None else now_ts)
-    age_s = max(0.0, ref_now - ts_val) if ts_val > 0.0 else 9999.0
-    if age_s > 30.0:
-        return (
-            f"🎖️ <b>PARANCSNOK HUD:</b> <span style='color:#f59e0b;'>régi telemetria ({int(age_s)}s)</span> "
-            f"| SMC:<b>{telemetry.get('smc_bias', 'NEUTRAL')}</b>"
-        )
-
-    btc = telemetry.get("btc_fa_lgbm_mcts") or {}
-    l2 = btc.get("l2_commander") or {}
-    l4 = btc.get("l4_units") or {}
-    l1 = btc.get("l1") or {}
-    sig = btc.get("nsa_sigint") or {}
-    nn = btc.get("nn_ob") or {}
-
-    pb = str(l2.get("playbook", "—"))
-    conf = float(l2.get("confidence", 0.0) or 0.0) * 100.0
-    cmd_dir = int(l2.get("cmd_dir", 0) or 0)
-    blitz_d = int(l2.get("blitz_trend_dir", 0) or 0)
-    hyst_held = bool(l2.get("hysteresis_held", False))
-    dwell_s = int(round(float(l2.get("dwell_sec", 0.0) or 0.0)))
-    lock_tag = f" 🔒{dwell_s}s" if hyst_held else (f" {dwell_s}s" if dwell_s > 0 else "")
-    exec_st = str(l4.get("exec_status", "") or "").strip()
-    exec_part = f" | <span style='color:#e2e8f0;'>{exec_st}</span>" if exec_st else ""
-    pb_col = "#2ecc71" if cmd_dir > 0 else ("#ff6b6b" if cmd_dir < 0 else "#facc15")
-    blitz_tag = "🚀BLITZ" if blitz_d != 0 else "🧭STD"
-
-    mtf = telemetry.get("mtf_drift") or {}
-    if mtf and any(k in mtf for k in ("m5", "m15", "m30")):
-        mtf_txt = (
-            f"MTF:<b>{mtf.get('bias', 'NEUTRAL')}</b>"
-            f"({float(mtf.get('m5', 0.0) or 0.0):+.2f}/"
-            f"{float(mtf.get('m15', 0.0) or 0.0):+.2f}/"
-            f"{float(mtf.get('m30', 0.0) or 0.0):+.2f})"
-        )
-    else:
-        smc_b = str(telemetry.get("smc_bias", "NEUTRAL"))
-        mh_vw = float(l1.get("mh_ret_vw", 0.0) or 0.0)
-        mtf_txt = f"SMC:<b>{smc_b}</b> • MH:<b>{mh_vw:+.2f}</b>"
-
-    if nn.get("nn_fresh"):
-        e180 = float(nn.get("nn_edge_180s", 0.0) or 0.0)
-        e300 = float(nn.get("nn_edge_300s", 0.0) or 0.0)
-        n_ms = float(nn.get("latency_ms", 0.0) or 0.0)
-        e_col = "#2ecc71" if e180 >= 0.14 else ("#ff6b6b" if e180 <= -0.14 else "#cbd5e1")
-        nn_txt = f"TCN30(3p/5p):<b style='color:{e_col};'>{e180:+.2f}/{e300:+.2f}</b>({n_ms:.1f}ms)"
-    else:
-        nn_txt = "TCN30:<span style='color:#94a3b8;'>bemelegszik</span>"
-
-    if sig.get("fresh"):
-        o0 = float(sig.get("obi_0_25", 0.0) or 0.0)
-        o150 = float(sig.get("obi_150_500", 0.0) or 0.0)
-        db = max(0.0, float(sig.get("deep_bid_btc_500", 0.0) or 0.0))
-        da = max(0.0, float(sig.get("deep_ask_btc_500", 0.0) or 0.0))
-        imb500 = (db - da) / max(1.0, db + da + 1.0)
-        spf = float(sig.get("spoof_pull_score", 0.0) or 0.0)
-        abs_s = float(sig.get("absorption_score", 0.0) or 0.0)
-        trap_flg = "⚠️CSAPDA!" if (abs(o0 - o150) >= 0.35 or abs(spf) >= 0.35 or abs(abs_s) >= 0.35) else "✅TISZTA"
-        ref_mid = float(sig.get("ic_mid", 0.0) or sig.get("futures_mid", 0.0) or 0.0)
-        wb_u = float(sig.get("whale_bid_usd", 0.0) or 0.0)
-        wb_d = float(sig.get("whale_bid_dist_usd", 0.0) or 0.0)
-        wa_u = float(sig.get("whale_ask_usd", 0.0) or 0.0)
-        wa_d = float(sig.get("whale_ask_dist_usd", 0.0) or 0.0)
-        wall_txt = ""
-        if ref_mid > 100.0 and (wb_u > 0.0 or wa_u > 0.0):
-            b_px = int(round(ref_mid - wb_d))
-            a_px = int(round(ref_mid + wa_d))
-            wall_txt = (
-                f" | <span style='color:#4ade80;'>🟢BID:{b_px}(${wb_u/1e6:.1f}M)</span>"
-                f" <span style='color:#f87171;'>🔴ASK:{a_px}(${wa_u/1e6:.1f}M)</span>"
-            )
-        dec = l4.get("deception") or {}
-        ui_pull_s = float(dec.get("ui_pull_hold_s", 0.0) or 0.0)
-        flk = max(int(dec.get("flicker_ask_5m", 0) or 0), int(dec.get("flicker_bid_5m", 0) or 0))
-        dec_txt = ""
-        if ui_pull_s > 0.0:
-            dec_txt = f" <b style='color:#f472b6;'>⏳KIVÁR:{int(round(ui_pull_s))}s</b>"
-        elif flk >= 2:
-            dec_txt = f" <b style='color:#fbbf24;'>🎭VILLOGÓ FAL:{flk}×/5p</b>"
-        dom_txt = (
-            f"DOM(0-25/150-500):<b>{o0:+.2f}/{o150:+.2f}</b> • "
-            f"BTC500:<b>{imb500:+.2f}</b> • Spoof:<b>{spf:+.2f}</b> {trap_flg}{wall_txt}{dec_txt}"
-        )
-    else:
-        dom_txt = "DOM:<span style='color:#94a3b8;'>—</span>"
-
-    return (
-        f"🎖️ <b>PARANCSNOK HUD:</b> <b style='color:{pb_col};'>{pb}</b> ({conf:.0f}% {blitz_tag}{lock_tag})"
-        f"{exec_part} | {mtf_txt} | {nn_txt} | {dom_txt}"
-    )
+    """Delegate wrapper — single source of truth in commander_hud_formatter.py."""
+    from commander_hud_formatter import format_commander_hud_html as _shared_fmt
+    return _shared_fmt(telemetry, now_ts=now_ts)
 
 
 class TVChartStandalone(QMainWindow):
@@ -429,6 +340,7 @@ class TVChartStandalone(QMainWindow):
         self._tf_key = '1m'
         self._tf_agg = TimeframeAggregator('1m')
         self._m1_bars = []  # M1 bar cache (timeframe váltáshoz)
+        self._history_file_mtime = 0.0  # Auto-reload figyelő history_init.csv-hez
         self._last_pred = None  # prediction cache (HOLD mode)
         self._last_mt5_acct = (0.0, 0.0, 0.0)
         self._last_tel_acct = {}
@@ -488,11 +400,14 @@ class TVChartStandalone(QMainWindow):
         self.cmd_hud_label = QLabel(format_commander_hud_html(None))
         self.cmd_hud_label.setTextFormat(Qt.TextFormat.RichText)
         self.cmd_hud_label.setStyleSheet(
-            "color: #cbd5e1; font-size: 11px; padding: 2px 8px; "
+            "color: #cbd5e1; font-size: 10.5px; padding: 3px 8px; "
             "background-color: #0d1117; border: 1px solid #1e3a5f; border-radius: 4px;"
         )
-        self.cmd_hud_label.setWordWrap(False)
+        self.cmd_hud_label.setWordWrap(True)
         self.cmd_hud_label.setMinimumWidth(0)
+        self.cmd_hud_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.cmd_hud_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.cmd_hud_label.setFixedHeight(78)
         info_layout.addWidget(self.cmd_hud_label)
 
         layout.addLayout(info_layout)
@@ -933,6 +848,13 @@ class TVChartStandalone(QMainWindow):
             self._cmd_hud_timer.start(1500)
             self._refresh_commander_hud()
 
+            # === HISTORY AUTO-RELOAD FIGYELŐ (5s) ===
+            # Hideg induláskor az MT5 gyakran percek múlva írja felül a history_init.csv-t;
+            # ilyenkor automatikusan újratöltjük a múlt gyertyáit, hogy ne maradjon rés.
+            self._hist_watch_timer = QTimer(self)
+            self._hist_watch_timer.timeout.connect(self._check_history_file_updated)
+            self._hist_watch_timer.start(5000)
+
         self.chart.get_webview().loadFinished.connect(_on_load_finished)
 
     def _apply_precision(self, prec: int):
@@ -963,6 +885,21 @@ class TVChartStandalone(QMainWindow):
         except Exception as e:
             print(f"[TV-Chart] precision állítás hiba: {e}", flush=True)
 
+    def _check_history_file_updated(self):
+        """Ha az MT5 frissítette a history_init.csv-t indulás után, újratölti a múlt gyertyáit."""
+        if not os.path.exists(HISTORY_INIT_PATH):
+            return
+        try:
+            mtime = os.path.getmtime(HISTORY_INIT_PATH)
+            size = os.path.getsize(HISTORY_INIT_PATH)
+            prev_mtime = float(getattr(self, "_history_file_mtime", 0.0))
+            if size > 1024 and mtime > prev_mtime + 1.0:
+                self._history_file_mtime = mtime
+                print("[TV-Chart] 🔄 history_init.csv frissült az MT5-ben — múlt gyertyák automatikus újratöltése...", flush=True)
+                self._load_history()
+        except Exception as e:
+            print(f"[TV-Chart] history figyelő hiba: {e}", flush=True)
+
     def _load_history(self):
         """History betöltése history_init.csv-ből (EA OnInit-ben írja).
         100 M1 gyertya → chart.set() → scrollToRealTime() AZONNAL.
@@ -976,6 +913,7 @@ class TVChartStandalone(QMainWindow):
             return
         try:
             df = pd.read_csv(HISTORY_INIT_PATH)
+            self._history_file_mtime = os.path.getmtime(HISTORY_INIT_PATH)
             bars = []
             for _, row in df.iterrows():
                 dt = datetime.fromtimestamp(int(row['time']), tz=timezone.utc) - timedelta(hours=MT5_TZ_OFFSET)

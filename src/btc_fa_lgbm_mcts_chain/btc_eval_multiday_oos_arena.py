@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Tuple
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("COPILOT_OFFLINE_EVAL", "1")
 
 import numpy as np
 

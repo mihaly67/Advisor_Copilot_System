@@ -281,8 +281,15 @@ class ScalperStationGUI(QMainWindow):
 
     def init_ui(self):
         self.setWindowTitle("⚡ Scalper Station Pro — Univerzális Vezérlőközpont")
-        self.resize(980, 780)
-        self.setMinimumSize(900, 680)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            target_w = min(960, max(860, avail.width() - 40))
+            target_h = min(740, max(620, avail.height() - 45))
+        else:
+            target_w, target_h = 960, 720
+        self.resize(target_w, target_h)
+        self.setMinimumSize(860, min(620, target_h))
         if os.path.exists(ICON_PATH):
             self.setWindowIcon(QIcon(ICON_PATH))
 
@@ -303,10 +310,10 @@ class ScalperStationGUI(QMainWindow):
             QPushButton {
                 background-color: #2b303c;
                 border: 1px solid #3e4451;
-                border-radius: 6px;
-                padding: 8px 14px;
+                border-radius: 5px;
+                padding: 3px 8px;
                 font-weight: bold;
-                font-size: 13px;
+                font-size: 11px;
                 color: #f0f0f0;
             }
             QPushButton:hover {
@@ -319,19 +326,19 @@ class ScalperStationGUI(QMainWindow):
             QTextEdit {
                 background-color: #121417;
                 border: 1px solid #282c34;
-                border-radius: 6px;
+                border-radius: 5px;
                 font-family: 'Consolas', 'Monospace', monospace;
-                font-size: 12px;
+                font-size: 11px;
                 color: #abb2bf;
-                padding: 8px;
+                padding: 4px;
             }
         """)
 
         central = QWidget()
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(16, 14, 16, 14)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(10, 6, 10, 6)
+        main_layout.setSpacing(5)
 
         # ─── 1. FEJLÉC ───
         header_card = QFrame()
@@ -340,33 +347,34 @@ class ScalperStationGUI(QMainWindow):
             QFrame {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #1a222d, stop:1 #212836);
                 border: 1px solid #2c384a;
-                border-radius: 8px;
-                padding: 4px;
+                border-radius: 6px;
+                padding: 2px;
             }
         """)
         h_layout = QHBoxLayout(header_card)
-        h_layout.setContentsMargins(14, 10, 14, 10)
+        h_layout.setContentsMargins(10, 5, 10, 5)
 
         title_box = QVBoxLayout()
-        title_box.setSpacing(2)
+        title_box.setSpacing(1)
         lbl_title = QLabel("⚡ JULES SCALPER STATION PRO")
-        lbl_title.setStyleSheet("font-size: 20px; font-weight: bold; color: #3daee9; letter-spacing: 1px;")
+        lbl_title.setStyleSheet("font-size: 16px; font-weight: bold; color: #3daee9; letter-spacing: 1px;")
         title_box.addWidget(lbl_title)
         lbl_sub = QLabel("Univerzális vezérlőközpont: Bróker Bridge, TV Chart, HMM, Panel, Indikátor, Scalper Advisor")
-        lbl_sub.setStyleSheet("font-size: 11px; color: #8fa0b3;")
+        lbl_sub.setStyleSheet("font-size: 10px; color: #8fa0b3;")
         title_box.addWidget(lbl_sub)
         h_layout.addLayout(title_box)
         h_layout.addStretch()
 
         self.btn_mt5 = QPushButton("📈 MT5 Indítása")
         self.btn_mt5.setCursor(Qt.PointingHandCursor)
+        self.btn_mt5.setFixedHeight(28)
         self.btn_mt5.setStyleSheet("""
             QPushButton {
                 background-color: #1e3d59;
                 border: 1px solid #17b978;
                 color: #ffffff;
-                padding: 8px 12px;
-                font-size: 12px;
+                padding: 4px 10px;
+                font-size: 11px;
             }
             QPushButton:hover {
                 background-color: #17b978;
@@ -377,13 +385,14 @@ class ScalperStationGUI(QMainWindow):
 
         self.btn_logs = QPushButton("📋 Hibanapló")
         self.btn_logs.setCursor(Qt.PointingHandCursor)
+        self.btn_logs.setFixedHeight(28)
         self.btn_logs.setStyleSheet("""
             QPushButton {
                 background-color: #3b2e2e;
                 border: 1px solid #c0392b;
                 color: #ffffff;
-                padding: 8px 12px;
-                font-size: 12px;
+                padding: 4px 10px;
+                font-size: 11px;
             }
             QPushButton:hover {
                 background-color: #5a282c;
@@ -394,13 +403,14 @@ class ScalperStationGUI(QMainWindow):
 
         self.btn_calendar = QPushButton("📅 Gazdasági Naptár")
         self.btn_calendar.setCursor(Qt.PointingHandCursor)
+        self.btn_calendar.setFixedHeight(28)
         self.btn_calendar.setStyleSheet("""
             QPushButton {
                 background-color: #4b367c;
                 border: 1px solid #6c4ca8;
                 color: #ffffff;
-                padding: 8px 12px;
-                font-size: 12px;
+                padding: 4px 10px;
+                font-size: 11px;
             }
             QPushButton:hover {
                 background-color: #5d439b;
@@ -419,16 +429,16 @@ class ScalperStationGUI(QMainWindow):
             QFrame {
                 background-color: #1b1f24;
                 border: 1px solid #2d333b;
-                border-radius: 8px;
+                border-radius: 6px;
             }
         """)
         broker_layout = QVBoxLayout(broker_card)
-        broker_layout.setContentsMargins(12, 10, 12, 10)
-        broker_layout.setSpacing(8)
+        broker_layout.setContentsMargins(10, 5, 10, 5)
+        broker_layout.setSpacing(4)
 
         broker_head = QHBoxLayout()
         lbl_broker_title = QLabel("🏢 AKTÍV BRÓKER KÖRNYEZET (CFD PROFIL):")
-        lbl_broker_title.setStyleSheet("font-size: 12px; font-weight: bold; color: #8fa0b3;")
+        lbl_broker_title.setStyleSheet("font-size: 11px; font-weight: bold; color: #8fa0b3;")
         broker_head.addWidget(lbl_broker_title)
         broker_head.addStretch()
 
@@ -437,13 +447,13 @@ class ScalperStationGUI(QMainWindow):
         broker_layout.addLayout(broker_head)
 
         b_btn_layout = QHBoxLayout()
-        b_btn_layout.setSpacing(12)
+        b_btn_layout.setSpacing(8)
 
         # IC Markets gomb
         self.btn_broker_ic = QPushButton("🌐 IC Markets EU\nCFD & Crypto (BTCUSD, XAUUSD, EURUSD, GBPUSD, US500, US100)")
         self.btn_broker_ic.setCheckable(True)
         self.btn_broker_ic.setCursor(Qt.PointingHandCursor)
-        self.btn_broker_ic.setFixedHeight(54)
+        self.btn_broker_ic.setFixedHeight(38)
         self.btn_broker_ic.clicked.connect(lambda: self.set_broker("IC_MARKETS"))
         b_btn_layout.addWidget(self.btn_broker_ic)
 
@@ -451,14 +461,14 @@ class ScalperStationGUI(QMainWindow):
         self.btn_broker_adm = QPushButton("🛡️ Admirals Group\nCFD Profil (XAUUSD, EURUSD, GBPUSD, US500, US100 • BTC kizárva)")
         self.btn_broker_adm.setCheckable(True)
         self.btn_broker_adm.setCursor(Qt.PointingHandCursor)
-        self.btn_broker_adm.setFixedHeight(54)
+        self.btn_broker_adm.setFixedHeight(38)
         self.btn_broker_adm.clicked.connect(lambda: self.set_broker("ADMIRALS"))
         b_btn_layout.addWidget(self.btn_broker_adm)
 
         broker_layout.addLayout(b_btn_layout)
 
         self.lbl_broker_info = QLabel("")
-        self.lbl_broker_info.setStyleSheet("font-size: 11px; color: #8fa0b3; padding: 2px 4px;")
+        self.lbl_broker_info.setStyleSheet("font-size: 10px; color: #8fa0b3; padding: 0px 2px;")
         broker_layout.addWidget(self.lbl_broker_info)
 
         main_layout.addWidget(broker_card)
@@ -470,39 +480,39 @@ class ScalperStationGUI(QMainWindow):
             QFrame {
                 background-color: #1e2227;
                 border: 1px solid #2d333b;
-                border-radius: 8px;
+                border-radius: 6px;
             }
         """)
         instr_outer = QVBoxLayout(instr_card)
-        instr_outer.setContentsMargins(12, 8, 12, 8)
-        instr_outer.setSpacing(6)
+        instr_outer.setContentsMargins(10, 5, 10, 5)
+        instr_outer.setSpacing(4)
 
         lbl_instr_title = QLabel("CÉL INSTRUMENTUM (6 FŐ UNIVERZUM):")
-        lbl_instr_title.setStyleSheet("font-size: 11px; font-weight: bold; color: #8fa0b3;")
+        lbl_instr_title.setStyleSheet("font-size: 10px; font-weight: bold; color: #8fa0b3;")
         instr_outer.addWidget(lbl_instr_title)
 
         instr_grid = QGridLayout()
-        instr_grid.setSpacing(8)
+        instr_grid.setSpacing(5)
 
         # 1. sor: BTCUSD, XAUUSD, EURUSD
         self.btn_btc = QPushButton("₿ BITCOIN (BTCUSD)")
         self.btn_btc.setCheckable(True)
         self.btn_btc.setCursor(Qt.PointingHandCursor)
-        self.btn_btc.setFixedHeight(36)
+        self.btn_btc.setFixedHeight(28)
         self.btn_btc.clicked.connect(lambda: self.set_symbol("BTCUSD"))
         instr_grid.addWidget(self.btn_btc, 0, 0)
 
         self.btn_xau = QPushButton("🥇 ARANY (XAUUSD)")
         self.btn_xau.setCheckable(True)
         self.btn_xau.setCursor(Qt.PointingHandCursor)
-        self.btn_xau.setFixedHeight(36)
+        self.btn_xau.setFixedHeight(28)
         self.btn_xau.clicked.connect(lambda: self.set_symbol("XAUUSD"))
         instr_grid.addWidget(self.btn_xau, 0, 1)
 
         self.btn_eur = QPushButton("💶 EUR/USD (EURUSD)")
         self.btn_eur.setCheckable(True)
         self.btn_eur.setCursor(Qt.PointingHandCursor)
-        self.btn_eur.setFixedHeight(36)
+        self.btn_eur.setFixedHeight(28)
         self.btn_eur.clicked.connect(lambda: self.set_symbol("EURUSD"))
         instr_grid.addWidget(self.btn_eur, 0, 2)
 
@@ -510,21 +520,21 @@ class ScalperStationGUI(QMainWindow):
         self.btn_gbp = QPushButton("💷 GBP/USD (GBPUSD)")
         self.btn_gbp.setCheckable(True)
         self.btn_gbp.setCursor(Qt.PointingHandCursor)
-        self.btn_gbp.setFixedHeight(36)
+        self.btn_gbp.setFixedHeight(28)
         self.btn_gbp.clicked.connect(lambda: self.set_symbol("GBPUSD"))
         instr_grid.addWidget(self.btn_gbp, 1, 0)
 
         self.btn_sp500 = QPushButton("📈 S&P 500 (US500)")
         self.btn_sp500.setCheckable(True)
         self.btn_sp500.setCursor(Qt.PointingHandCursor)
-        self.btn_sp500.setFixedHeight(36)
+        self.btn_sp500.setFixedHeight(28)
         self.btn_sp500.clicked.connect(lambda: self.set_symbol("US500"))
         instr_grid.addWidget(self.btn_sp500, 1, 1)
 
         self.btn_us100 = QPushButton("🚀 NASDAQ 100 (US100)")
         self.btn_us100.setCheckable(True)
         self.btn_us100.setCursor(Qt.PointingHandCursor)
-        self.btn_us100.setFixedHeight(36)
+        self.btn_us100.setFixedHeight(28)
         self.btn_us100.clicked.connect(lambda: self.set_symbol("US100"))
         instr_grid.addWidget(self.btn_us100, 1, 2)
 
@@ -541,24 +551,24 @@ class ScalperStationGUI(QMainWindow):
             QFrame {
                 background-color: #1e2227;
                 border: 1px solid #2d333b;
-                border-radius: 8px;
+                border-radius: 6px;
             }
         """)
         status_vbox = QVBoxLayout(status_card)
-        status_vbox.setContentsMargins(14, 12, 14, 14)
-        status_vbox.setSpacing(8)
+        status_vbox.setContentsMargins(10, 6, 10, 6)
+        status_vbox.setSpacing(4)
 
         lbl_services = QLabel("KOMPONENSEK VALÓS IDEJŰ ÁLLAPOTA:")
-        lbl_services.setStyleSheet("font-size: 12px; font-weight: bold; color: #8fa0b3;")
+        lbl_services.setStyleSheet("font-size: 11px; font-weight: bold; color: #8fa0b3;")
         status_vbox.addWidget(lbl_services)
 
         self.lbl_tick_status = QLabel("📡 MT5 Adatfolyam állapota: Inicializálás...")
-        self.lbl_tick_status.setStyleSheet("font-size: 11px; color: #3daee9; padding: 5px 10px; background: #172331; border: 1px solid #234165; border-radius: 4px;")
+        self.lbl_tick_status.setStyleSheet("font-size: 10px; color: #3daee9; padding: 3px 8px; background: #172331; border: 1px solid #234165; border-radius: 4px;")
         status_vbox.addWidget(self.lbl_tick_status)
 
         self.grid_layout = QGridLayout()
-        self.grid_layout.setHorizontalSpacing(16)
-        self.grid_layout.setVerticalSpacing(10)
+        self.grid_layout.setHorizontalSpacing(12)
+        self.grid_layout.setVerticalSpacing(3)
 
         self.service_labels = {}
         self.service_name_labels = {}
@@ -580,31 +590,31 @@ class ScalperStationGUI(QMainWindow):
             row = idx // 2
             col = (idx % 2) * 2
 
-            name_lbl = QLabel(f"<b>{s_name}</b><br><span style='font-size:10px; color:#788390;'>{s_sub}</span>")
+            name_lbl = QLabel(f"<span style='font-size:11px;'><b>{s_name}</b></span><br><span style='font-size:9px; color:#788390;'>{s_sub}</span>")
             self.service_name_labels[s_key] = name_lbl
             pill_lbl = QLabel("🔴 LEÁLLÍTVA")
             pill_lbl.setAlignment(Qt.AlignCenter)
-            pill_lbl.setFixedSize(136, 32)
+            pill_lbl.setFixedSize(124, 24)
             pill_lbl.setStyleSheet("""
                 background-color: #2e1c1e;
                 color: #ff6b6b;
                 border: 1px solid #5a282c;
                 border-radius: 4px;
-                font-size: 11px;
+                font-size: 10px;
                 font-weight: bold;
-                padding: 2px 6px;
+                padding: 1px 4px;
             """)
 
             self.grid_layout.addWidget(name_lbl, row, col, Qt.AlignVCenter)
             if s_key in ("hmm", "indicator"):
                 cell_w = QWidget()
-                cell_w.setFixedHeight(34)
+                cell_w.setFixedHeight(25)
                 cell_l = QHBoxLayout(cell_w)
-                cell_l.setContentsMargins(0, 1, 0, 1)
-                cell_l.setSpacing(6)
+                cell_l.setContentsMargins(0, 0, 0, 0)
+                cell_l.setSpacing(4)
 
                 mode_btn = QPushButton()
-                mode_btn.setFixedSize(112, 32)
+                mode_btn.setFixedSize(102, 24)
                 mode_btn.setCursor(Qt.PointingHandCursor)
                 mode_btn.setToolTip(
                     "Váltás az Asztalon (látható ablak) és a Háttérben (rejtve fut) mód között.\n"
@@ -627,16 +637,16 @@ class ScalperStationGUI(QMainWindow):
 
         # ─── 5. VEZÉRLŐ GOMBOK ───
         action_layout = QHBoxLayout()
-        action_layout.setSpacing(10)
+        action_layout.setSpacing(8)
 
         self.btn_start = QPushButton("🚀 TELJES INDÍTÁS")
-        self.btn_start.setFixedHeight(46)
+        self.btn_start.setFixedHeight(34)
         self.btn_start.setCursor(Qt.PointingHandCursor)
         self.btn_start.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #27ae60, stop:1 #1e8449);
                 border: 1px solid #2ecc71;
-                font-size: 14px;
+                font-size: 12px;
                 font-weight: bold;
                 color: #ffffff;
             }
@@ -649,13 +659,13 @@ class ScalperStationGUI(QMainWindow):
         action_layout.addWidget(self.btn_start, 2)
 
         self.btn_stop = QPushButton("⏹️ LEÁLLÍTÁS")
-        self.btn_stop.setFixedHeight(46)
+        self.btn_stop.setFixedHeight(34)
         self.btn_stop.setCursor(Qt.PointingHandCursor)
         self.btn_stop.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #c0392b, stop:1 #962d22);
                 border: 1px solid #e74c3c;
-                font-size: 14px;
+                font-size: 12px;
                 font-weight: bold;
                 color: #ffffff;
             }
@@ -668,13 +678,13 @@ class ScalperStationGUI(QMainWindow):
         action_layout.addWidget(self.btn_stop, 1)
 
         self.btn_restart = QPushButton("🔄 ÚJRAINDÍTÁS")
-        self.btn_restart.setFixedHeight(46)
+        self.btn_restart.setFixedHeight(34)
         self.btn_restart.setCursor(Qt.PointingHandCursor)
         self.btn_restart.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2980b9, stop:1 #1f618d);
                 border: 1px solid #3498db;
-                font-size: 14px;
+                font-size: 12px;
                 font-weight: bold;
                 color: #ffffff;
             }
@@ -687,13 +697,13 @@ class ScalperStationGUI(QMainWindow):
         action_layout.addWidget(self.btn_restart, 1)
 
         self.btn_nuke = QPushButton("☢️ NUKE")
-        self.btn_nuke.setFixedHeight(46)
+        self.btn_nuke.setFixedHeight(34)
         self.btn_nuke.setCursor(Qt.PointingHandCursor)
         self.btn_nuke.setStyleSheet("""
             QPushButton {
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d35400, stop:1 #a04000);
                 border: 1px solid #e67e22;
-                font-size: 14px;
+                font-size: 12px;
                 font-weight: bold;
                 color: #ffffff;
             }
@@ -714,28 +724,29 @@ class ScalperStationGUI(QMainWindow):
             QFrame {
                 background-color: #1a1d21;
                 border: 1px solid #2d333b;
-                border-radius: 8px;
+                border-radius: 6px;
             }
         """)
         log_vbox = QVBoxLayout(log_card)
-        log_vbox.setContentsMargins(12, 10, 12, 10)
-        log_vbox.setSpacing(6)
+        log_vbox.setContentsMargins(10, 5, 10, 5)
+        log_vbox.setSpacing(4)
 
         log_head = QHBoxLayout()
         lbl_console = QLabel("RENDSZERNAPLÓ ÉS MŰVELETI KIMENET:")
-        lbl_console.setStyleSheet("font-size: 11px; font-weight: bold; color: #8fa0b3;")
+        lbl_console.setStyleSheet("font-size: 10px; font-weight: bold; color: #8fa0b3;")
         log_head.addWidget(lbl_console)
         log_head.addStretch()
 
         btn_clear = QPushButton("Napló törlése")
-        btn_clear.setFixedHeight(24)
-        btn_clear.setStyleSheet("font-size: 10px; padding: 2px 8px;")
+        btn_clear.setFixedHeight(20)
+        btn_clear.setStyleSheet("font-size: 10px; padding: 1px 6px;")
         btn_clear.clicked.connect(self.clear_log)
         log_head.addWidget(btn_clear)
         log_vbox.addLayout(log_head)
 
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
+        self.log_text.setMinimumHeight(85)
         log_vbox.addWidget(self.log_text)
 
         main_layout.addWidget(log_card, 1)
@@ -780,11 +791,11 @@ class ScalperStationGUI(QMainWindow):
                     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d35400, stop:1 #962d22);
                     color: #ffffff;
                     border: 2px solid #e67e22;
-                    border-radius: 6px;
-                    font-size: 12px;
+                    border-radius: 5px;
+                    font-size: 11px;
                     font-weight: bold;
                     text-align: left;
-                    padding-left: 14px;
+                    padding: 2px 10px;
                 }
             """)
             self.btn_broker_ic.setChecked(False)
@@ -793,11 +804,11 @@ class ScalperStationGUI(QMainWindow):
                     background-color: #2b303c;
                     color: #8fa0b3;
                     border: 1px solid #3e4451;
-                    border-radius: 6px;
-                    font-size: 12px;
+                    border-radius: 5px;
+                    font-size: 11px;
                     font-weight: normal;
                     text-align: left;
-                    padding-left: 14px;
+                    padding: 2px 10px;
                 }
                 QPushButton:hover {
                     background-color: #3b4252;
@@ -806,7 +817,7 @@ class ScalperStationGUI(QMainWindow):
                 }
             """)
             self.lbl_broker_badge.setText("🛡️ Admirals Group AS (CFD)")
-            self.lbl_broker_badge.setStyleSheet("color: #f39c12; background: #2e2213; border: 1px solid #7e4b10; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 4px;")
+            self.lbl_broker_badge.setStyleSheet("color: #f39c12; background: #2e2213; border: 1px solid #7e4b10; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px;")
             self.lbl_broker_info.setText("📌 Profil: 5 hagyományos CFD instrumentum (XAUUSD, EURUSD, GBPUSD, US500, US100) • BTCUSD kizárva • MT5: AdmiralsGroup-Demo")
 
             # BTCUSD gomb elrejtése Admirals profilon
@@ -826,11 +837,11 @@ class ScalperStationGUI(QMainWindow):
                     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2980b9, stop:1 #1a5276);
                     color: #ffffff;
                     border: 2px solid #3498db;
-                    border-radius: 6px;
-                    font-size: 12px;
+                    border-radius: 5px;
+                    font-size: 11px;
                     font-weight: bold;
                     text-align: left;
-                    padding-left: 14px;
+                    padding: 2px 10px;
                 }
             """)
             self.btn_broker_adm.setChecked(False)
@@ -839,11 +850,11 @@ class ScalperStationGUI(QMainWindow):
                     background-color: #2b303c;
                     color: #8fa0b3;
                     border: 1px solid #3e4451;
-                    border-radius: 6px;
-                    font-size: 12px;
+                    border-radius: 5px;
+                    font-size: 11px;
                     font-weight: normal;
                     text-align: left;
-                    padding-left: 14px;
+                    padding: 2px 10px;
                 }
                 QPushButton:hover {
                     background-color: #3b4252;
@@ -852,7 +863,7 @@ class ScalperStationGUI(QMainWindow):
                 }
             """)
             self.lbl_broker_badge.setText("🌐 IC Markets EU (CFD & Crypto)")
-            self.lbl_broker_badge.setStyleSheet("color: #3daee9; background: #132433; border: 1px solid #1f4f7a; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 4px;")
+            self.lbl_broker_badge.setStyleSheet("color: #3daee9; background: #132433; border: 1px solid #1f4f7a; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px;")
             self.lbl_broker_info.setText("📌 Profil: Teljes 6-os univerzum (BTCUSD, XAUUSD, EURUSD, GBPUSD, US500, US100/USTEC) • MT5: ICMarketsEU-Demo")
 
             # BTCUSD gomb megjelenítése IC Markets profilon
@@ -874,14 +885,14 @@ class ScalperStationGUI(QMainWindow):
         adv_lbl = self.service_name_labels.get("advisor")
         if adv_lbl:
             adv_lbl.setText(
-                f"<b>🧠 Scalper Advisor ({prof['symbol']})</b><br>"
-                f"<span style='font-size:10px; color:#788390;'>{prof['advisor_service_sub']}</span>"
+                f"<span style='font-size:11px;'><b>🧠 Scalper Advisor ({prof['symbol']})</b></span><br>"
+                f"<span style='font-size:9px; color:#788390;'>{prof['advisor_service_sub']}</span>"
             )
         cop_lbl = self.service_name_labels.get("copilot")
         if cop_lbl:
             cop_lbl.setText(
-                f"<b>{prof['copilot_service_name']}</b><br>"
-                f"<span style='font-size:10px; color:#788390;'>{prof['copilot_service_sub']}</span>"
+                f"<span style='font-size:11px;'><b>{prof['copilot_service_name']}</b></span><br>"
+                f"<span style='font-size:9px; color:#788390;'>{prof['copilot_service_sub']}</span>"
             )
 
     def set_symbol(self, symbol: str):
@@ -918,9 +929,10 @@ class ScalperStationGUI(QMainWindow):
                         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {col1}, stop:1 {col2});
                         color: #ffffff;
                         border: 2px solid {border};
-                        border-radius: 6px;
-                        font-size: 13px;
+                        border-radius: 5px;
+                        font-size: 11px;
                         font-weight: bold;
+                        padding: 2px 6px;
                     }}
                 """)
             else:
@@ -930,8 +942,9 @@ class ScalperStationGUI(QMainWindow):
                         background-color: #2b303c;
                         color: #a0a6ac;
                         border: 1px solid #3e4451;
-                        border-radius: 6px;
-                        font-size: 13px;
+                        border-radius: 5px;
+                        font-size: 11px;
+                        padding: 2px 6px;
                     }
                     QPushButton:hover {
                         background-color: #3b4252;
@@ -976,9 +989,9 @@ class ScalperStationGUI(QMainWindow):
             color: {col};
             border: 1px solid {border};
             border-radius: 4px;
-            font-size: 11px;
+            font-size: 10px;
             font-weight: bold;
-            padding: 2px 6px;
+            padding: 1px 4px;
         """)
 
     def update_services_status(self):
@@ -1221,9 +1234,9 @@ class ScalperStationGUI(QMainWindow):
                     color: #c3b1e1;
                     border: 1px solid #6c5ce7;
                     border-radius: 4px;
-                    font-size: 11px;
+                    font-size: 10px;
                     font-weight: bold;
-                    padding: 3px 8px;
+                    padding: 1px 6px;
                 }
                 QPushButton:hover {
                     background-color: #3a3052;
@@ -1239,9 +1252,9 @@ class ScalperStationGUI(QMainWindow):
                     color: #63b3ed;
                     border: 1px solid #3182ce;
                     border-radius: 4px;
-                    font-size: 11px;
+                    font-size: 10px;
                     font-weight: bold;
-                    padding: 3px 8px;
+                    padding: 1px 6px;
                 }
                 QPushButton:hover {
                     background-color: #1f4363;

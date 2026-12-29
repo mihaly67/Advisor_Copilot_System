@@ -18,16 +18,24 @@ def _collect_zones(micro_smc: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Lis
     bear_zones: List[Dict[str, Any]] = []
 
     for ob in micro_smc.get("order_blocks", []):
+        z = {"name": "Bika OB" if ob.get("type") == "BULLISH_OB" else "Medve OB",
+             "low": ob["bottom"], "high": ob["top"], "prio": 3}
+        if "width_atr" in ob:
+            z["width_atr"] = float(ob["width_atr"])
         if ob.get("type") == "BULLISH_OB":
-            bull_zones.append({"name": "Bika OB", "low": ob["bottom"], "high": ob["top"], "prio": 3})
+            bull_zones.append(z)
         elif ob.get("type") == "BEARISH_OB":
-            bear_zones.append({"name": "Medve OB", "low": ob["bottom"], "high": ob["top"], "prio": 3})
+            bear_zones.append(z)
 
     for fvg in micro_smc.get("fair_value_gaps", []):
+        z = {"name": "Bika FVG" if fvg.get("type") == "BULLISH_FVG" else "Medve FVG",
+             "low": fvg["bottom"], "high": fvg["top"], "prio": 2}
+        if "width_atr" in fvg:
+            z["width_atr"] = float(fvg["width_atr"])
         if fvg.get("type") == "BULLISH_FVG":
-            bull_zones.append({"name": "Bika FVG", "low": fvg["bottom"], "high": fvg["top"], "prio": 2})
+            bull_zones.append(z)
         elif fvg.get("type") == "BEARISH_FVG":
-            bear_zones.append({"name": "Medve FVG", "low": fvg["bottom"], "high": fvg["top"], "prio": 2})
+            bear_zones.append(z)
 
     for sw in micro_smc.get("swap_zones", []):
         if not sw.get("is_active", True):
@@ -106,11 +114,20 @@ def evaluate_chart_state(
     last_bar_dir = 1 if closes[-1] > opens[-1] else (-1 if closes[-1] < opens[-1] else 0)
     short_dir = 1 if net_move > 0.15 * atr else (-1 if net_move < -0.15 * atr else last_bar_dir)
 
+    # Ignore degenerate mega-boxes wider than 6.0 * ATR so they cannot falsely lock in_bull/in_bear
+    def _is_valid_box(z: Dict[str, Any]) -> bool:
+        w_atr = z.get("width_atr", None)
+        if w_atr is not None and float(w_atr) > 6.0:
+            return False
+        if z["high"] > z["low"] and (z["high"] - z["low"]) > 6.0 * atr:
+            return False
+        return True
+
     # 1. Ellenőrizzük: benne vagyunk-e MOST egy aktív dobozban?
     in_bull = next((z for z in sorted(bull_zones, key=lambda x: -x["prio"])
-                    if z["high"] > z["low"] and (z["low"] - touch_tol) <= curr_price <= (z["high"] + touch_tol)), None)
+                    if _is_valid_box(z) and z["high"] > z["low"] and (z["low"] - touch_tol) <= curr_price <= (z["high"] + touch_tol)), None)
     in_bear = next((z for z in sorted(bear_zones, key=lambda x: -x["prio"])
-                    if z["high"] > z["low"] and (z["low"] - touch_tol) <= curr_price <= (z["high"] + touch_tol)), None)
+                    if _is_valid_box(z) and z["high"] > z["low"] and (z["low"] - touch_tol) <= curr_price <= (z["high"] + touch_tol)), None)
 
     # 2. Ellenőrizzük: az elmúlt 12 gyertyában melyik zónáról pattant vagy fordult az ár?
     look_n = min(12, n)
@@ -131,7 +148,12 @@ def evaluate_chart_state(
 
     # Friss Sweep ellenőrzése
     sweeps = micro_smc.get("sweeps", [])
-    recent_sweep = sweeps[-1] if sweeps and (n - 1 - sweeps[-1].get("swept_index", 0)) <= 10 else None
+    recent_sweep = None
+    if sweeps:
+        _last_sw = sweeps[-1]
+        _sw_idx = _last_sw.get("swept_index", -1)
+        if _sw_idx is not None and int(_sw_idx) >= 0 and (n - 1 - int(_sw_idx)) <= 10:
+            recent_sweep = _last_sw
 
     # 3. Legközelebbi célzónák felfelé és lefelé
     targets_up = [z for z in bear_zones if z["low"] > curr_price + 0.3 * atr]

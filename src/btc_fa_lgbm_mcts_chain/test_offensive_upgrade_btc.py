@@ -2039,10 +2039,11 @@ def test_19_v6_1_positive_pnl_guards():
         wingman_mode=False, autonomous_allowed=True, sigint=sig_bull, now_ts=t0,
     )
     cmd_mv = {"playbook_id": 3, "cmd_dir": 1, "raid_dir": 1, "blitz_trend_dir": 1, "target_units": 3.0}
-    assert not sp_mv.plan_commands(
+    res_opp_rev = sp_mv.plan_commands(
         intel_mv_ok, cmd_mv, {"scale_in_dir": 1, "defcon": 1}, cfg, t0 + 10.0, sigint=sig_bull,
         last_hard_cut_ts=t0, last_hard_cut_dir=-1,
-    ), "15s globális post-HardCut cooldown nem fogta meg!"
+    )
+    assert any("MARKET_BUY|" in op for _, op in res_opp_rev), f"M1 ellentétes irányú fordulásnak át kell mennie HardCut után: {res_opp_rev}"
     assert not sp_mv.plan_commands(
         intel_mv_ok, cmd_mv, {"scale_in_dir": 1, "defcon": 1}, cfg, t0 + 35.0, sigint=sig_bull,
         last_hard_cut_ts=t0, last_hard_cut_dir=1,

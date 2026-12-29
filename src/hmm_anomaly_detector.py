@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from instrument_config import INSTRUMENT as INST, MODEL_PREFIX
 
 HMM_DIR = Path('/data/LGBM_copilot/models/hmm')
+HMM_V21_BTC_PATH = Path('/data/LGBM_copilot/models/v8_rl/hmm_v2/hmm_v21_V21_60s_K3.pkl')
 
 # Anomália score súlyok
 W_LL = 0.4
@@ -35,9 +36,57 @@ ANOMALY_CRITICAL = 0.6
 class HMMAnomalyDetector:
     """HMM alapú anomália detektor a scalper bridge-hez."""
 
-    def __init__(self, model_path=None, instrument=None):
+    def __init__(self, model_path=None, instrument=None, use_v21=None):
         inst = (instrument or INST).upper()
         prefix = MODEL_PREFIX if inst == INST else inst
+        self.is_v21 = False
+        self._v21_model = None
+        if use_v21 is None:
+            use_v21 = os.environ.get("HMM_V21_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+        if bool(use_v21) and model_path is None and inst == "BTCUSD" and HMM_V21_BTC_PATH.exists():
+            try:
+                from btc_v8_rl.hmm_v2 import CausalForwardHMMv2
+                m = CausalForwardHMMv2.load(str(HMM_V21_BTC_PATH))
+                self._v21_model = m
+                self.is_v21 = True
+                self.model = None
+                self.qt = None
+                self.scaler = m.scaler
+                self.feature_cols = list(m.feature_cols)
+                self.n_states = int(m.n_states)
+                self.ll_stats = dict(m.ll_stats)
+                self.state_names = list(m.state_names)
+                self.state_order = list(m.state_order)
+                self.window = max(30, int(m.norm_win))
+                self.timeframe = '1m'
+                self.instrument = inst
+                self.posterior_temp = 1.0
+                self._prev_state = None
+                self._prev_posterior = None
+                self._state_history = []
+                self.stationary_ = m.stationary_
+                self._rare_trans_threshold = m._rare_trans_threshold
+                self._expected_duration = m.expected_duration_
+                self._state_volatility = m._state_vol
+                self.w_ll, self.w_trans, self.w_osc = float(m.w_ll), float(m.w_trans), float(m.w_osc)
+                self.anomaly_warning = float(m.thresholds['anomaly_warning'])
+                self.anomaly_critical = float(m.thresholds['anomaly_critical'])
+                self.kl_warning = float(m.thresholds['kl_warning'])
+                self.kl_critical = float(m.thresholds['kl_critical'])
+                self.s_warning = float(m.thresholds['s_warning'])
+                self.s_critical = float(m.thresholds['s_critical'])
+                self.h_warning = float(m.thresholds['h_warning'])
+                self._p_change = float(m.p_change_)
+                self._max_entropy = float(np.log(max(self.n_states, 2)))
+                print(
+                    f"[HMM v2.1] Detector betöltve: {inst} | mode={m.mode} | "
+                    f"n_states={self.n_states} ({self.state_names}) | window={self.window}"
+                )
+                return
+            except Exception as e:
+                print(f"[HMM v2.1] ⚠️ Betöltési hiba ({e}), fallback v1-re.")
+                self.is_v21 = False
+                self._v21_model = None
         if model_path is None:
             model_path = HMM_DIR / f'{prefix}_hmm_v1.pkl'
         if not Path(model_path).exists():
@@ -212,6 +261,25 @@ class HMMAnomalyDetector:
         except (ValueError, IndexError):
             return f'state_{state_idx}'
 
+    @staticmethod
+    def _extract_v21_m1_features(df, norm_win, min_periods=10):
+        """Strictly causal M1-OHLC volatility features matching HMM v2.1 `[log_rng_rel, log_path_rel]`."""
+        cols_lower = {str(c).lower(): c for c in df.columns}
+        o = pd.to_numeric(df[cols_lower['open']], errors='coerce').to_numpy(dtype=np.float64)
+        h = pd.to_numeric(df[cols_lower['high']], errors='coerce').to_numpy(dtype=np.float64)
+        l = pd.to_numeric(df[cols_lower['low']], errors='coerce').to_numpy(dtype=np.float64)
+        c = pd.to_numeric(df[cols_lower['close']], errors='coerce').to_numpy(dtype=np.float64)
+        bar_rng = np.maximum(0.0, h - l)
+        bar_path = np.abs(o - l) + np.abs(h - l) + np.abs(c - h)
+        med_rng_raw = pd.Series(bar_rng, dtype=np.float64).rolling(int(norm_win), min_periods=int(min_periods)).median().shift(1)
+        med_path_raw = pd.Series(bar_path, dtype=np.float64).rolling(int(norm_win), min_periods=int(min_periods)).median().shift(1)
+        price_floor = np.maximum(1.0, 1e-4 * np.abs(np.nan_to_num(c, nan=0.0)))
+        med_rng = np.maximum(med_rng_raw.fillna(pd.Series(price_floor)).to_numpy(dtype=np.float64), price_floor)
+        med_path = np.maximum(med_path_raw.fillna(pd.Series(price_floor)).to_numpy(dtype=np.float64), price_floor)
+        log_rng_rel = np.clip(np.log((np.nan_to_num(bar_rng, nan=0.0) + 1.0) / (med_rng + 1.0)), -3.5, 4.0)
+        log_path_rel = np.clip(np.log((np.nan_to_num(bar_path, nan=0.0) + 1.0) / (med_path + 1.0)), -3.5, 4.0)
+        return np.column_stack([log_rng_rel, log_path_rel])
+
     def detect(self, recent_features_df):
         """Anomália detekció az utolsó N bar feature-ökön.
 
@@ -223,6 +291,46 @@ class HMMAnomalyDetector:
             dict: hmm_state, hmm_state_name, log_likelihood, anomaly_score,
                   anomaly_level, anomaly_type, state_confidence, transition_prob
         """
+        if self.is_v21 and self._v21_model is not None:
+            if recent_features_df is None or len(recent_features_df) < 12:
+                return self._empty_result('insufficient_data')
+            cols_lower = {str(c).lower(): c for c in recent_features_df.columns}
+            if not all(k in cols_lower for k in ('open', 'high', 'low', 'close')):
+                return self._empty_result('missing_features')
+            sub_df = recent_features_df.iloc[-180:]
+            m = self._v21_model
+            X_raw = self._extract_v21_m1_features(sub_df, norm_win=m.norm_win, min_periods=10)
+            out = m.filter_sequence(X_raw)
+            if len(out.states) == 0:
+                return self._empty_result('insufficient_data')
+            alpha_t = out.alphas[-1]
+            alpha_prev = out.alphas[-2] if len(out.alphas) >= 2 else m.startprob_
+            curr_state = int(out.states[-1])
+            prev_state = int(out.states[-2]) if len(out.states) >= 2 else None
+            res = m.format_radar_dict(
+                alpha_t=alpha_t,
+                alpha_prev=alpha_prev,
+                log_c_t=float(out.log_c[-1]),
+                curr_state=curr_state,
+                prev_state=prev_state,
+                p_shock=float(out.p_shock[-1]),
+                ent_n=float(out.entropy_norm[-1]),
+                kl_stat=float(out.kl_stationary[-1]),
+                surp=float(out.surprise[-1]),
+                dq_speed=float(out.dq_speed[-1]),
+                dq_dir=out.dq_dir[-1],
+                score_ll=float(out.score_ll[-1]),
+                score_trans=float(out.score_trans[-1]),
+                score_osc=float(out.score_osc[-1]),
+                tr_p=float(out.trans_prob[-1]),
+                anom=float(out.anomaly_score[-1]),
+            )
+            res['posteriors_window'] = out.alphas[-min(len(out.alphas), 50):].tolist()
+            res['state_order'] = list(self.state_order)
+            res['state_names'] = list(self.state_names)
+            self._prev_state = curr_state
+            self._prev_posterior = alpha_t.copy()
+            return res
         # 1. Feature kiválasztás és kauzális frissítés
         # Ha a DataFrame tartalmaz OHLC oszlopokat, mindig a szigorú kauzális 14-báros rolling
         # ATR-t és realizált volatilitást számoljuk ki, ahelyett hogy megbíznánk a külső

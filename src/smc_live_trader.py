@@ -238,6 +238,25 @@ class SMCLiveTrader:
         self._last_mcts_prune_ts = 0.0
         self._last_rl_feedback_seq = 0
         try:
+            _hfb_path = "/data/LGBM_copilot/state/human_feedback_log.jsonl"
+            if os.path.exists(_hfb_path):
+                with open(_hfb_path, "r", encoding="utf-8") as _hf:
+                    _tail = _hf.readlines()[-50:]
+                _max_seq = 0
+                for _ln in _tail:
+                    _ln = _ln.strip()
+                    if not _ln:
+                        continue
+                    try:
+                        _seq = int(json.loads(_ln).get("seq", 0) or 0)
+                        if _seq > _max_seq:
+                            _max_seq = _seq
+                    except Exception:
+                        pass
+                self._last_rl_feedback_seq = _max_seq
+        except Exception:
+            self._last_rl_feedback_seq = 0
+        try:
             MCTSTacticalSimulator.warmup()
         except Exception as _w_err:
             logger.debug(f"MCTS warmup skipped: {_w_err}")
@@ -276,6 +295,11 @@ class SMCLiveTrader:
         self._known_pos_tix = set()
         self._known_pendings_map = {}
         self._copilot_pending_tickets = set()
+        self._bot_pendings_path = (
+            f"/data/LGBM_copilot/state/bot_pendings_{self.symbol}.json"
+        )
+        self._last_saved_bot_pends = None
+        self._load_bot_pendings()
         self.smc_feature_extractor = None
         self.qwen_meta = None
         try:
@@ -539,9 +563,35 @@ class SMCLiveTrader:
                             if (now_cmd_ts - _ts_ip) <= 6.0
                         ]
                         self._inflight_pend_send_ts = _inflight_ps
-                        if ((not _is_flank_stop_cmd) or _has_same_flank_stop) and (
-                            len(getattr(self, "live_pendings", [])) + len(_inflight_ps)
-                        ) >= _max_pend_lim:
+                        _is_kentaur_cmd = bool(
+                            getattr(self.copilot_cfg, "sl_duelist_mode", False)
+                        )
+                        _bot_same_flank_n = (
+                            sum(
+                                1
+                                for _o_p in getattr(self, "live_pendings", [])
+                                if int(_o_p.get("ticket", 0) or 0)
+                                in getattr(self, "_copilot_pending_tickets", set())
+                                and str(_o_p.get("order_kind", "")).upper()
+                                == _flank_stop_kind
+                            )
+                            if (_is_kentaur_cmd and _is_flank_stop_cmd)
+                            else 99
+                        )
+                        _reserve_kentaur_rg = bool(
+                            _is_kentaur_cmd
+                            and _is_flank_stop_cmd
+                            and _bot_same_flank_n < 3
+                        )
+                        if (
+                            (not _reserve_kentaur_rg)
+                            and ((not _is_flank_stop_cmd) or _has_same_flank_stop)
+                            and (
+                                len(getattr(self, "live_pendings", []))
+                                + len(_inflight_ps)
+                            )
+                            >= _max_pend_lim
+                        ):
                             self._log_decision_block("MAX_PEND_CAP", cmd, now_cmd_ts)
                             return False
                 else:
@@ -828,6 +878,29 @@ class SMCLiveTrader:
         except Exception:
             pass
 
+    def _load_bot_pendings(self):
+        try:
+            if os.path.exists(self._bot_pendings_path):
+                with open(self._bot_pendings_path, "r") as f:
+                    arr = json.load(f)
+                if isinstance(arr, list):
+                    self._copilot_pending_tickets = {int(x) for x in arr}
+        except Exception:
+            pass
+
+    def _save_bot_pendings(self):
+        try:
+            cur_snap = frozenset(self._copilot_pending_tickets)
+            if cur_snap == getattr(self, "_last_saved_bot_pends", None):
+                return
+            self._last_saved_bot_pends = cur_snap
+            tmp = self._bot_pendings_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(sorted(cur_snap), f)
+            os.replace(tmp, self._bot_pendings_path)
+        except Exception:
+            pass
+
     def _match_intent_lot(
         self, side: str, price: float, now_ts: float, is_pending: bool = False
     ) -> float:
@@ -1021,6 +1094,18 @@ class SMCLiveTrader:
             "gym_allow_new": bool(getattr(self, "_gym_allow_new", True)),
             "hmm_block_new": bool(getattr(self, "_hmm_block_new", False)),
             "hmm_block_reason": str(getattr(self, "_hmm_block_reason", "")),
+            "nn_ob_use_in_decisions": bool(
+                getattr(self.copilot_cfg, "nn_ob_use_in_decisions", False)
+            ),
+            "sl_duelist_mode": bool(
+                getattr(self.copilot_cfg, "sl_duelist_mode", False)
+            ),
+            "wingman_mode": bool(getattr(self.copilot_cfg, "wingman_mode", False)),
+            "btc_chain_enabled": bool(
+                getattr(self, "btc_fa_lgbm_mcts_chain", None) is not None
+                and bool(getattr(self.copilot_cfg, "btc_fa_lgbm_mcts_enabled", True))
+            ),
+            "spread": round(float(getattr(self, "spread", 0.0) or 0.0), 2),
             "smc_bias": str(getattr(self, "last_smc_bias", "NEUTRAL")),
             "smc_polars": {
                 "signal": str(getattr(self, "last_polars_pred", {}).get("signal", "—")),
@@ -1266,6 +1351,8 @@ class SMCLiveTrader:
             self._log_decision_event("snap", snap, now_ts)
 
     def _log_decision_event(self, event_type: str, data: dict, now_ts: float = None):
+        if os.environ.get("COPILOT_OFFLINE_EVAL") == "1":
+            return
         try:
             t = time.time() if now_ts is None else now_ts
             sym_clean = self.symbol.replace("-Z", "")
@@ -1455,22 +1542,96 @@ class SMCLiveTrader:
             "box_range": box_range,
         }
 
+    def _refresh_btc_academy_signals(self, now_ts: float | None = None) -> dict | None:
+        """BTCUSD esetén élő Academy TCN v3 + Kauzális SMC v1 + HMM v2.1/Tremor jelek ráültetése."""
+        if not getattr(getattr(self, "as_bait", None), "is_btc", False):
+            return None
+        now_r = float(now_ts if now_ts is not None else time.time())
+        try:
+            from wingman_academy.copilot_radar_bridge import get_default_copilot_academy_feed
+
+            bid = float(getattr(self, "last_bid", 0.0) or 0.0)
+            ask = float(getattr(self, "last_ask", 0.0) or 0.0)
+            bars_1m = list(getattr(self, "bars", ()) or ())
+            cur_bar = getattr(self, "current_bar", None)
+            ov = get_default_copilot_academy_feed().get_overlay(
+                symbol=self.symbol,
+                bars_1m=bars_1m,
+                current_bar=cur_bar,
+                bid=bid,
+                ask=ask,
+                now_ts=now_r,
+            )
+            if not ov:
+                return None
+            tra_tcn = ov.get("tra_tcn")
+            if isinstance(tra_tcn, dict):
+                self._cached_tra_tcn = tra_tcn
+                self._last_tra_tcn_read_ts = now_r
+            if ov.get("smc_bias") in ("BULLISH", "BEARISH", "NEUTRAL"):
+                self.last_smc_bias = ov["smc_bias"]
+            if isinstance(ov.get("polars_pred"), dict):
+                self.last_polars_pred = ov["polars_pred"]
+            if isinstance(ov.get("state_pred"), dict):
+                self.last_state_pred = ov["state_pred"]
+            hmm_ov = ov.get("hmm_overlay") or {}
+            self._academy_hmm_anom = float(hmm_ov.get("anom_score", 0.0) or 0.0)
+            c3_ov = ov.get("consensus_3way")
+            self._academy_consensus_3way = c3_ov if isinstance(c3_ov, dict) else None
+            p_ov = ov.get("patch_itf")
+            self._academy_patch_itf = p_ov if isinstance(p_ov, dict) else None
+            c4_ov = ov.get("c4_path")
+            self._academy_c4_path = c4_ov if isinstance(c4_ov, dict) else None
+            smc_ov = ov.get("smc_ctx_overlay") or {}
+            ctx = dict(getattr(self, "last_smc_ctx", None) or {})
+            if isinstance(c3_ov, dict) and c3_ov.get("code"):
+                ctx["consensus_3way_code"] = str(c3_ov["code"])
+                ctx["consensus_3way_votes"] = int(c3_ov.get("votes", 0) or 0)
+            if isinstance(c4_ov, dict) and c4_ov.get("ready"):
+                ctx["c4_path_dir"] = int(c4_ov.get("dir", 0) or 0)
+                ctx["c4_p_tb_avg"] = float(c4_ov.get("p_tb_avg", 0.5) or 0.5)
+            if "zone_imb" in smc_ov:
+                ctx["zone_imb"] = float(smc_ov["zone_imb"])
+            if "sweep_dir" in smc_ov:
+                ctx["sweep_dir"] = float(smc_ov["sweep_dir"])
+            bb = smc_ov.get("bull_bot")
+            bt = smc_ov.get("bear_top")
+            if bb is not None and bt is not None and float(bt) > float(bb) + 40.0:
+                ctx["box_lo"] = float(bb)
+                ctx["box_hi"] = float(bt)
+                ctx["box_low"] = float(bb)
+                ctx["box_high"] = float(bt)
+            if smc_ov.get("atr_5m") is not None and float(smc_ov["atr_5m"]) > 0.0:
+                ctx["atr_5m"] = float(smc_ov["atr_5m"])
+            self.last_smc_ctx = ctx
+            return ov
+        except Exception:
+            return None
+
     def _read_advisor_tra_tcn(self) -> dict | None:
-        """Kiolvassa az Advisor GPU TRA-TCN (1m-10m) együttes jelzését ha a Bridge pL/pS üres."""
+        """Kiolvassa az Advisor GPU TRA-TCN (vagy BTC-n a friss Academy TCN v3) együttes jelzését."""
         now_r = time.time()
+        is_btc = bool(getattr(getattr(self, "as_bait", None), "is_btc", False))
+        max_age = 15.0 if is_btc else 90.0
         if now_r - getattr(self, "_last_tra_tcn_read_ts", 0.0) < 2.0:
-            return getattr(self, "_cached_tra_tcn", None)
+            cached = getattr(self, "_cached_tra_tcn", None)
+            if cached is None or (now_r - float(cached.get("ts", 0.0) or 0.0)) <= max_age:
+                return cached
         self._last_tra_tcn_read_ts = now_r
         p_tcn = f"/data/LGBM_copilot/state/tra_tcn_policy_{self.symbol}.json"
         try:
             if os.path.exists(p_tcn):
                 with open(p_tcn, "r") as f:
                     d = json.load(f)
-                if now_r - float(d.get("ts", 0.0)) <= 90.0:
+                if now_r - float(d.get("ts", 0.0)) <= max_age:
                     self._cached_tra_tcn = d
                     return d
         except Exception:
             pass
+        if is_btc:
+            ov = self._refresh_btc_academy_signals(now_r)
+            if ov and isinstance(ov.get("tra_tcn"), dict):
+                return ov["tra_tcn"]
         self._cached_tra_tcn = None
         return None
 
@@ -1957,11 +2118,13 @@ class SMCLiveTrader:
         st_prob = int(sp.get("probability", 50))
         t_pl = float(self.hud_tcn.get("p_long", 0.33))
         t_ps = float(self.hud_tcn.get("p_short", 0.33))
-        if abs(t_pl - t_ps) < 0.01:
-            adv_tcn = self._read_advisor_tra_tcn()
-            if adv_tcn is not None:
-                t_pl = float(adv_tcn.get("p_long", t_pl))
-                t_ps = float(adv_tcn.get("p_short", t_ps))
+        adv_tcn = self._read_advisor_tra_tcn()
+        if adv_tcn is not None and (
+            (getattr(getattr(self, "as_bait", None), "is_btc", False) and adv_tcn.get("source") == "academy_tcn_v3")
+            or abs(t_pl - t_ps) < 0.01
+        ):
+            t_pl = float(adv_tcn.get("p_long", t_pl))
+            t_ps = float(adv_tcn.get("p_short", t_ps))
 
         score = 0.0
         if st_dir == "LONG" and st_prob >= 58:
@@ -3717,7 +3880,7 @@ class SMCLiveTrader:
                     if tk_int in getattr(self, "_copilot_pending_tickets", set()):
                         _bot_open.add(tk_int)
                     lot_known = True
-                else:
+                elif _is_new_pos and tk_int not in _bot_open:
                     pos_lot = self._match_intent_lot(
                         dir_s, pp, now_ts_pos, is_pending=False
                     )
@@ -3731,6 +3894,10 @@ class SMCLiveTrader:
                         pos_lot = self.ticket_lots[tk_int]
                     else:
                         self.ticket_lots[tk_int] = pos_lot
+                else:
+                    # Meglévő (már látott) pozíció SOHA nem fogyaszthat el új order-intentet!
+                    pos_lot = self.ticket_lots.get(tk_int, float(self.lot_size))
+                    self.ticket_lots[tk_int] = pos_lot
 
                 if _is_new_pos and tk_int not in _bot_open:
                     if (
@@ -4076,7 +4243,7 @@ class SMCLiveTrader:
             }
             if self._sl_primed:
                 _px_s_p = (
-                    30.0
+                    max(50.0, float(getattr(self, "last_atr_m1", 50.0) or 50.0))
                     if self.as_bait.is_btc
                     else (0.0008 if self.as_bait.is_eur else 1.0)
                 )
@@ -4126,6 +4293,9 @@ class SMCLiveTrader:
                         if self.as_bait.is_btc
                         else (0.00015 if self.as_bait.is_eur else 0.35)
                     )
+                    _kentaur_sl_mute = bool(
+                        getattr(self.copilot_cfg, "sl_duelist_mode", False)
+                    )
                     for tk, (okind, opx) in cur_pmap.items():
                         dist = abs(
                             opx - (ask if okind in ("SELL_LIMIT", "BUY_STOP") else bid)
@@ -4134,18 +4304,19 @@ class SMCLiveTrader:
                         if tk not in self._known_pendings_map and (
                             now_ts - self._bot_last_firegrid_ts > 3.5
                         ):
-                            self.online_rl.learn_from_human(
-                                self.open_positions_count,
-                                abs(buys_n - sells_n),
-                                len(cur_pmap),
-                                int(self.last_has_ssl or self.last_has_bsl),
-                                self.total_pos_profit,
-                                cur_v,
-                                cur_sigma,
-                                tau_s,
-                                h_arm,
-                                reason=f"NEW_{okind}@{opx:.2f}",
-                            )
+                            if not _kentaur_sl_mute:
+                                self.online_rl.learn_from_human(
+                                    self.open_positions_count,
+                                    abs(buys_n - sells_n),
+                                    len(cur_pmap),
+                                    int(self.last_has_ssl or self.last_has_bsl),
+                                    self.total_pos_profit,
+                                    cur_v,
+                                    cur_sigma,
+                                    tau_s,
+                                    h_arm,
+                                    reason=f"NEW_{okind}@{opx:.2f}",
+                                )
                         elif tk in self._known_pendings_map:
                             old_px = self._known_pendings_map[tk][1]
                             if abs(opx - old_px) > _mv_thr:
@@ -4155,7 +4326,7 @@ class SMCLiveTrader:
                                     and abs(bot_mod[0] - opx) < _mv_thr
                                     and (now_ts - bot_mod[1] < 4.0)
                                 )
-                                if not is_bot:
+                                if (not is_bot) and (not _kentaur_sl_mute):
                                     self.online_rl.learn_from_human(
                                         self.open_positions_count,
                                         abs(buys_n - sells_n),
@@ -4197,7 +4368,11 @@ class SMCLiveTrader:
                                 f"Copilot pending #{tk} ({okind} @ {opx:.2f}) törölve → RL -2.50"
                             )
                             manual_del_happened = True
-                            if sl_active:
+                            if sl_active and (
+                                not bool(
+                                    getattr(self.copilot_cfg, "sl_duelist_mode", False)
+                                )
+                            ):
                                 self.online_rl.learn_from_human(
                                     self.open_positions_count,
                                     abs(buys_n - sells_n),
@@ -4220,10 +4395,12 @@ class SMCLiveTrader:
                             self._copilot_pending_tickets.add(tk)
             if not hasattr(self, "_recent_bot_filled_pends"):
                 self._recent_bot_filled_pends = {}
-            for _stale_tk in list(self._copilot_pending_tickets):
-                if _stale_tk not in cur_pmap:
-                    self._recent_bot_filled_pends[_stale_tk] = now_ts
-                    self._copilot_pending_tickets.discard(_stale_tk)
+            if "pending_tickets" in data and (not _skip_empty_pend_glitch):
+                for _stale_tk in list(self._copilot_pending_tickets):
+                    if _stale_tk not in cur_pmap:
+                        self._recent_bot_filled_pends[_stale_tk] = now_ts
+                        self._copilot_pending_tickets.discard(_stale_tk)
+                self._save_bot_pendings()
             for _rtk, _rts in list(self._recent_bot_filled_pends.items()):
                 if (now_ts - float(_rts or 0.0)) > 120.0:
                     self._recent_bot_filled_pends.pop(_rtk, None)
@@ -4239,6 +4416,8 @@ class SMCLiveTrader:
             if (
                 self.grid55_deployed or self._is_btc_fa_lgbm_mcts_active()
             ) and self.copilot_cfg.trading_enabled:
+                if getattr(getattr(self, "as_bait", None), "is_btc", False):
+                    self._refresh_btc_academy_signals(now_ts)
                 # Tickszintű Kosár-Aratás + Trend Trailing
                 if self._check_basket_tp_or_trail(now_ts, min_positions=1):
                     return
@@ -4327,7 +4506,9 @@ class SMCLiveTrader:
                             self.hud_tcn.get("p_short", 0.33)
                         )
                         _tcn_edge_d = (
-                            0.70 * _adv_edge + 0.20 * _vote_edge + 0.10 * _hud_edge
+                            (0.80 * _adv_edge + 0.20 * _vote_edge)
+                            if _adv_tcn.get("source") == "academy_tcn_v3"
+                            else (0.70 * _adv_edge + 0.20 * _vote_edge + 0.10 * _hud_edge)
                         )
                         if _tcn_edge_d >= 0.025 or any(
                             w in _tc_dir for w in ("LONG", "BUY", "BULL")
@@ -4359,6 +4540,7 @@ class SMCLiveTrader:
                     )
                     _hmm_anom = max(
                         _l_hmm_anom,
+                        float(getattr(self, "_academy_hmm_anom", 0.0) or 0.0),
                         0.85
                         if getattr(self, "_hmm_block_new", False)
                         else min(1.0, max(0.0, (float(cur_sigma) - 0.14) / 0.25)),
@@ -4373,7 +4555,12 @@ class SMCLiveTrader:
                         _chart_signed_d = max(0.0, min(1.2, (_sp_prob - 45.0) / 45.0))
                     elif _sp_dir in ("SELL", "SHORT"):
                         _chart_signed_d = -max(0.0, min(1.2, (_sp_prob - 45.0) / 45.0))
-                    _tcn_vote_norm_d = (_bull_v - _bear_v) / 5.0 if _adv_tcn else 0.0
+                    _tcn_vote_div = (
+                        6.0
+                        if (_adv_tcn and _adv_tcn.get("source") == "academy_tcn_v3")
+                        else 5.0
+                    )
+                    _tcn_vote_norm_d = (_bull_v - _bear_v) / _tcn_vote_div if _adv_tcn else 0.0
                     _tcn_fast_dir_d = (
                         1.0
                         if _adv_tcn
@@ -4504,21 +4691,31 @@ class SMCLiveTrader:
                                     / max(1e-9, 0.55 * _duelist.px_scale)
                                 )
                             )
+                            _atr_sm_n = (
+                                (_atr_sm / max(1.0, _duelist.px_scale))
+                                if self.as_bait.is_btc
+                                else _atr_sm
+                            )
+                            _spr_sm_n = (
+                                ((ask - bid) / max(1.0, _duelist.px_scale))
+                                if self.as_bait.is_btc
+                                else (ask - bid)
+                            )
                             _mkt23[16] = float(
                                 np.tanh(
                                     float(_duel_dec.get("r_15s", 0.0))
-                                    / max(0.4, 0.5 * _atr_sm)
+                                    / max(0.4, 0.5 * _atr_sm_n)
                                 )
                             )
                             _mkt23[17] = float(
                                 np.tanh(
                                     float(_duel_dec.get("r_1m", 0.0))
-                                    / max(0.6, _atr_sm)
+                                    / max(0.6, _atr_sm_n)
                                 )
                             )
-                            _mkt23[21] = float(np.tanh(_atr_sm / 3.5))
+                            _mkt23[21] = float(np.tanh(_atr_sm_n / 3.5))
                             _mkt23[22] = min(
-                                1.0, max(0.0, (ask - bid) / max(0.3, _atr_sm))
+                                1.0, max(0.0, _spr_sm_n / max(0.3, _atr_sm_n))
                             )
 
                             _nb_sm = sum(
@@ -4726,6 +4923,10 @@ class SMCLiveTrader:
                     )
                     for _p_tr in self.live_positions:
                         _tk_tr = int(_p_tr["ticket"])
+                        if bool(getattr(self.copilot_cfg, "sl_duelist_mode", False)) and (
+                            _tk_tr not in getattr(self, "_bot_opened_tickets", set())
+                        ):
+                            continue
                         _lot_tr = max(0.01, float(_p_tr.get("lot", 0.01)))
                         _lm_tr = max(1.0, _lot_tr / 0.01)
                         _pnl_n = float(_p_tr.get("pnl_usd", 0.0)) / _lm_tr
@@ -4861,6 +5062,8 @@ class SMCLiveTrader:
                             ),
                         )
                         bait_cmds = _bc_out["commands"]
+                        _raw_cmds_n = len(bait_cmds)
+                        _post_l4_block = ""
                         if any(str(_c).startswith("CLOSE_POS|") for _c in bait_cmds):
                             self._last_bot_close_pos_ts = now_ts
                         _hmm_rsn_bc = str(getattr(self, "_hmm_block_reason", "") or "").upper()
@@ -4868,28 +5071,64 @@ class SMCLiveTrader:
                             getattr(self, "_hmm_block_new", False)
                             and (
                                 "TICK_FROZEN" in _hmm_rsn_bc
-                                or "PINGPONG" in _hmm_rsn_bc
                                 or float(getattr(self, "spread", 0.0) or 0.0) >= 30.0
                             )
                         )
                         if _btc_extreme_block:
+                            _n_pre_hmm = len(bait_cmds)
                             bait_cmds = [
                                 _c
                                 for _c in bait_cmds
                                 if not str(_c).startswith(("MARKET_BUY|", "MARKET_SELL|"))
                             ]
+                            if len(bait_cmds) < _n_pre_hmm:
+                                _post_l4_block = f"HMM_EXTREME({_hmm_rsn_bc[:32]})"
                         _since_bc_close = now_ts - float(
                             getattr(self, "_last_basket_close_ts", 0.0) or 0.0
                         )
                         _since_ind_close = now_ts - float(
                             getattr(self, "_last_bot_close_pos_ts", 0.0) or 0.0
                         )
+                        _u_flank_cd = getattr(
+                            getattr(self, "btc_fa_lgbm_mcts_chain", None),
+                            "unit_flank",
+                            None,
+                        )
+                        _hc_ts_cd = float(
+                            getattr(_u_flank_cd, "last_hard_cut_ts", 0.0) or 0.0
+                        )
+                        _hc_dir_cd = int(
+                            getattr(_u_flank_cd, "last_hard_cut_dir", 0) or 0
+                        )
+                        _allow_hc_rev_pfx = (
+                            (
+                                "MARKET_BUY|"
+                                if _hc_dir_cd == -1
+                                else "MARKET_SELL|"
+                            )
+                            if (
+                                _since_bc_close >= 25.0
+                                and _hc_ts_cd > 0.0
+                                and 0.0 <= (now_ts - _hc_ts_cd) <= 25.0
+                                and _hc_dir_cd != 0
+                            )
+                            else ""
+                        )
                         if _since_bc_close < 25.0 or _since_ind_close < 20.0:
+                            _n_pre_cd = len(bait_cmds)
                             bait_cmds = [
                                 _c
                                 for _c in bait_cmds
                                 if not (
-                                    str(_c).startswith(("MARKET_BUY|", "MARKET_SELL|"))
+                                    (
+                                        str(_c).startswith(
+                                            ("MARKET_BUY|", "MARKET_SELL|")
+                                        )
+                                        and not (
+                                            _allow_hc_rev_pfx
+                                            and str(_c).startswith(_allow_hc_rev_pfx)
+                                        )
+                                    )
                                     or (
                                         _since_bc_close < 5.0
                                         and str(_c).startswith(
@@ -4903,8 +5142,129 @@ class SMCLiveTrader:
                                     )
                                 )
                             ]
+                            if len(bait_cmds) < _n_pre_cd and not _post_l4_block:
+                                _post_l4_block = f"POST_CLOSE_CD(bc={_since_bc_close:.0f}s,ind={_since_ind_close:.0f}s)"
                         bait_notes = _bc_out["notes"]
                         self._last_btc_chain_telemetry = _bc_out["telemetry"]
+                        _l4_tel = self._last_btc_chain_telemetry.setdefault("l4_units", {})
+                        _l4_tel["post_l4_block"] = _post_l4_block
+                        _l4_tel["btc_hmm_extreme_block"] = bool(_btc_extreme_block)
+                        _l4_tel["btc_hmm_extreme_reason"] = (
+                            _hmm_rsn_bc[:32] if _btc_extreme_block else ""
+                        )
+                        if _post_l4_block and not bait_cmds:
+                            _l4_tel["exec_status"] = f"BLOKK(POST-L4): {_post_l4_block}"
+                        if os.environ.get("COPILOT_OFFLINE_EVAL", "0") != "1":
+                            try:
+                                _l2_a = self._last_btc_chain_telemetry.get("l2_commander") or {}
+                                _l3_a = self._last_btc_chain_telemetry.get("l3_mcts") or {}
+                                _eff_pb_a = str(_l2_a.get("playbook", ""))
+                                _arm_a = str(_l3_a.get("arm", ""))
+                                _es_a = str(_l4_tel.get("exec_status", ""))
+                                _pos_n_a = len(self.live_positions)
+                                _pend_n_a = len(self.live_pendings)
+                                _sig_a = (_eff_pb_a, _arm_a, _es_a, len(bait_cmds), _pos_n_a, _pend_n_a, _post_l4_block)
+                                if _sig_a != getattr(self, "_last_btc_hud_audit_sig", None) or (now_ts - float(getattr(self, "_last_btc_hud_audit_ts", 0.0) or 0.0)) >= 15.0:
+                                    self._last_btc_hud_audit_sig = _sig_a
+                                    self._last_btc_hud_audit_ts = now_ts
+                                    _audit_path = "/data/LGBM_copilot/logs/btc_hud_audit.jsonl"
+                                    _l1_a = self._last_btc_chain_telemetry.get("l1") or {}
+                                    _nn_a = self._last_btc_chain_telemetry.get("nn_ob") or {}
+                                    _sig_d = self._last_btc_chain_telemetry.get("nsa_sigint") or {}
+                                    _hmm_d = getattr(self, "live_hmm", None) or {}
+                                    _mtf_d = getattr(self, "mtf_drift", None) or {}
+                                    _tcn_d = _tcn_bc if isinstance(_tcn_bc, dict) else {}
+                                    _mc_d = _bc_out.get("mcts_tactic_compat") or _bc_out.get("mcts_plan") or {}
+                                    _audit_row = {
+                                        "ts": round(now_ts, 2),
+                                        "pb": _eff_pb_a,
+                                        "arm": _arm_a,
+                                        "defcon": _l3_a.get("defcon"),
+                                        "cmd_dir": _l2_a.get("cmd_dir"),
+                                        "exec_status": _es_a,
+                                        "block_reasons": _l4_tel.get("block_reasons") or {},
+                                        "post_l4_block": _post_l4_block,
+                                        "raw_cmds_n": _raw_cmds_n,
+                                        "cmds_n": len(bait_cmds),
+                                        "cmds": list(bait_cmds),
+                                        "pos_n": _pos_n_a,
+                                        "pend_n": _pend_n_a,
+                                        "be_n": _l4_tel.get("be_protected_n", 0),
+                                        "net_pl": round(sum(float(p.get("pnl_usd", 0.0) or 0.0) for p in self.live_positions), 2),
+                                        "hmm_blk": bool(getattr(self, "_hmm_block_new", False)),
+                                        "hmm_rsn": str(getattr(self, "_hmm_block_reason", "") or "")[:40],
+                                        "mid": round(0.5 * (float(bid) + float(ask)), 2),
+                                        "atr": round(float(_atr_bc or 0.0), 2),
+                                        "spr": round(float(ask) - float(bid), 2),
+                                        "smc": str(getattr(self, "last_smc_bias", "NEUTRAL")),
+                                        "tcn": (
+                                            {
+                                                "c": str(_tcn_d.get("consensus", ""))[:6],
+                                                "pl": round(float(_tcn_d.get("p_long", 0.0) or 0.0), 1),
+                                                "ps": round(float(_tcn_d.get("p_short", 0.0) or 0.0), 1),
+                                            }
+                                            if _tcn_d
+                                            else {}
+                                        ),
+                                        "mtf": {
+                                            "b": str(_mtf_d.get("bias", ""))[:7],
+                                            "s": round(float(_mtf_d.get("strength", 0.0) or 0.0), 2),
+                                        },
+                                        "l1": {
+                                            "comp": _l1_a.get("comp_score"),
+                                            "align": _l1_a.get("align"),
+                                            "sig_dir": _l1_a.get("sig_dir"),
+                                            "chop_hr": _l1_a.get("chop_hour_active"),
+                                        },
+                                        "l2": {
+                                            "raw_pb": _l2_a.get("raw_playbook"),
+                                            "conf": _l2_a.get("confidence"),
+                                            "raid": _l2_a.get("raid_dir"),
+                                            "blitz": _l2_a.get("blitz_trend_dir"),
+                                            "rsn": list(_l2_a.get("reasons") or [])[:2],
+                                        },
+                                        "l3": {
+                                            "scale": _l3_a.get("scale_in_dir", _mc_d.get("scale_in_dir", 0)),
+                                            "cvar95": _l3_a.get("cvar95"),
+                                            "st": _l3_a.get("same_traps_n", 0),
+                                            "ct": _l3_a.get("ctr_traps_n", 0),
+                                        },
+                                        "hmm": {
+                                            "st": str(_hmm_d.get("state", ""))[:12],
+                                            "surp": round(float(_hmm_d.get("surprise", 0.0) or 0.0), 2),
+                                            "kl": round(float(_hmm_d.get("kl_div", 0.0) or 0.0), 2),
+                                        },
+                                        "nn30": (
+                                            {
+                                                "e180": round(float(_nn_a.get("nn_edge_180s", 0.0) or 0.0), 3),
+                                                "e300": round(float(_nn_a.get("nn_edge_300s", 0.0) or 0.0), 3),
+                                            }
+                                            if _nn_a.get("nn_fresh")
+                                            else {}
+                                        ),
+                                        "dom": (
+                                            {
+                                                "o0": round(float(_sig_d.get("obi_0_25", 0.0) or 0.0), 2),
+                                                "o150": round(float(_sig_d.get("obi_150_500", 0.0) or 0.0), 2),
+                                                "spf": round(float(_sig_d.get("spoof_pull_score", 0.0) or 0.0), 2),
+                                            }
+                                            if _sig_d.get("fresh")
+                                            else {}
+                                        ),
+                                        "pos_sides": [
+                                            {
+                                                "tk": int(p.get("ticket", 0) or 0),
+                                                "t": p.get("type"),
+                                                "l": p.get("lot"),
+                                                "pl": round(float(p.get("pnl_usd", 0.0) or 0.0), 2),
+                                            }
+                                            for p in self.live_positions[:6]
+                                        ],
+                                    }
+                                    with open(_audit_path, "a", encoding="utf-8") as _af:
+                                        _af.write(json.dumps(_audit_row, ensure_ascii=False) + "\n")
+                            except Exception:
+                                pass
                         self._last_meta_pb = _bc_out["meta_playbook_compat"]
                         self._last_mcts_plan = _bc_out["mcts_tactic_compat"]
                         self._last_wingman_state = _bc_out["wingman_compat"]
@@ -7639,6 +7999,8 @@ class SMCLiveTrader:
                 "zone_imb": round(_nb_ctx - _nbr_ctx, 3),
                 "sweep_dir": _sw_dir_ctx,
             }
+            if self.as_bait.is_btc:
+                self._refresh_btc_academy_signals(now_ts)
             if now_ts - self._last_mtf_eval_ts >= 5.0:
                 self._last_mtf_eval_ts = now_ts
                 all_bars_mtf = list(self.bars)

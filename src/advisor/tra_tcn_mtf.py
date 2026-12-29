@@ -323,8 +323,14 @@ class MultiTimeframeTRATCN:
         """
         Kiértékeli mind az 5 idősíkot és kiszámítja a Konfluenciát.
         """
+        if os.environ.get("TRA_TCN_DISABLED", "0").strip().lower() in ("1", "true", "yes", "on"):
+            return self._empty_response("DISABLED_BY_CONFIG")
         if not self.is_ready or len(df_m1) < 20:
             return self._empty_response("INSUFFICIENT_DATA")
+
+        enable_streak_guard = os.environ.get("TRA_STREAK_GUARD", "0").strip().lower() in (
+            "1", "true", "yes", "on"
+        )
 
         df = df_m1.copy()
         col_map = {c: c.lower() for c in df.columns}
@@ -501,9 +507,9 @@ class MultiTimeframeTRATCN:
                     conf = int(p_neutral * 100)
                     hold_votes += 1
 
-                # ── Zero-Lag Mikro Price Action & Streak Guard (1m, 2m, 3m idősíkokon) ──
-                # Dinamikus azonnali reakció 2 vagy 3 gyertyás irányváltásra és ATR-rel skálázott flow-ra
-                if tf in ("1m", "2m", "3m") and len(sub_df) >= 2:
+                # ── Zero-Lag Mikro Price Action & Streak Guard (opcionális, alapból OFF) ──
+                # Fix: csak tényleges irányváltásnál módosítjuk a szavazatszámot (nincs dupla szavazás!)
+                if enable_streak_guard and tf in ("1m", "2m", "3m") and len(sub_df) >= 2:
                     c_0 = float(sub_df["Close"].iloc[-1])
                     o_0 = float(sub_df["Open"].iloc[-1])
                     c_1 = float(sub_df["Close"].iloc[-2])
@@ -537,13 +543,13 @@ class MultiTimeframeTRATCN:
                         or (is_2_red and drop_atr <= -0.25)
                         or (drop_atr <= -0.45)
                     ):
-                        if sig == "LONG":
-                            bull_votes = max(0, bull_votes - 1)
-                        elif sig == "HOLD" and hold_votes > 0:
-                            hold_votes -= 1
-                        sig = "SHORT"
-                        bear_votes += 1
-                        # Valószínűségek szinkronizálása a valós ármozgással
+                        if sig != "SHORT":
+                            if sig == "LONG":
+                                bull_votes = max(0, bull_votes - 1)
+                            elif sig == "HOLD" and hold_votes > 0:
+                                hold_votes -= 1
+                            sig = "SHORT"
+                            bear_votes += 1
                         p_short = max(p_short, 0.44)
                         p_long = min(p_long, 0.16)
                         p_neutral = max(0.05, 1.0 - (p_short + p_long))
@@ -555,13 +561,13 @@ class MultiTimeframeTRATCN:
                         or (is_2_green and drop_atr >= 0.25)
                         or (drop_atr >= 0.45)
                     ):
-                        if sig == "SHORT":
-                            bear_votes = max(0, bear_votes - 1)
-                        elif sig == "HOLD" and hold_votes > 0:
-                            hold_votes -= 1
-                        sig = "LONG"
-                        bull_votes += 1
-                        # Valószínűségek szinkronizálása a valós ármozgással
+                        if sig != "LONG":
+                            if sig == "SHORT":
+                                bear_votes = max(0, bear_votes - 1)
+                            elif sig == "HOLD" and hold_votes > 0:
+                                hold_votes -= 1
+                            sig = "LONG"
+                            bull_votes += 1
                         p_long = max(p_long, 0.44)
                         p_short = min(p_short, 0.16)
                         p_neutral = max(0.05, 1.0 - (p_long + p_short))
@@ -733,6 +739,7 @@ class MultiTimeframeTRATCN:
             "bear_votes": bear_votes,
             "hold_votes": hold_votes,
             "agreement": agreement,
+            "streak_guard_enabled": bool(enable_streak_guard),
         }
 
         return {

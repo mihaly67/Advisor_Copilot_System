@@ -132,6 +132,30 @@ INDICATOR_PID_FILE="/tmp/indicator_panel_${INSTRUMENT}.pid"
 ADVISOR_PID_FILE="/tmp/scalper_advisor_${INSTRUMENT}.pid"
 COPILOT_PID_FILE="/tmp/copilot_panel_${INSTRUMENT}.pid"
 WATCHDOG_PID_FILE="/tmp/scalper_watchdog_${INSTRUMENT}.pid"
+V9_GUERRILLA_RUNNER="/data/LGBM_copilot/src/btc_v9_guerrilla/live_runner.py"
+V9_GUERRILLA_LOG="/tmp/v9_guerrilla_${INSTRUMENT}.log"
+V9_GUERRILLA_PID_FILE="/tmp/v9_guerrilla_${INSTRUMENT}.pid"
+
+# ─── V9 GUERRILLA 5m (SZIGORÚAN OPCIONÁLIS, ALAPBÓL KI) ───
+if [ -z "${V9_GUERRILLA_MODE:-}" ] && [ -f "/data/LGBM_copilot/state/launcher_prefs.json" ]; then
+    V9_GUERRILLA_MODE=$(python3 -c '
+import json
+try:
+    d = json.load(open("/data/LGBM_copilot/state/launcher_prefs.json", "r", encoding="utf-8"))
+    print(d.get("v9_guerrilla_mode", "off"))
+except Exception:
+    print("off")
+' 2>/dev/null || echo "off")
+fi
+V9_GUERRILLA_MODE=$(echo "${V9_GUERRILLA_MODE:-off}" | tr '[:upper:]' '[:lower:]')
+case "$V9_GUERRILLA_MODE" in
+    shadow|demo) ;;
+    *) V9_GUERRILLA_MODE="off" ;;
+esac
+if [ "$INSTRUMENT" != "BTCUSD" ] || [ "$BROKER" = "ADMIRALS" ]; then
+    V9_GUERRILLA_MODE="off"
+fi
+export V9_GUERRILLA_MODE
 
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-}"
 export DISPLAY="${DISPLAY:-:0}"
@@ -247,12 +271,16 @@ nuclear_kill() {
     for pid in $(pgrep -f 'smc_live_trader.py' 2>/dev/null); do
         kill -9 "$pid" 2>/dev/null && ((killed++))
     done
+    # Árva v9_guerrilla
+    for pid in $(pgrep -f 'btc_v9_guerrilla/live_runner.py' 2>/dev/null); do
+        kill -9 "$pid" 2>/dev/null && ((killed++))
+    done
     # Árva watchdog
     for pid in $(pgrep -f 'scalper_watchdog.py' 2>/dev/null); do
         kill -9 "$pid" 2>/dev/null && ((killed++))
     done
     # PID fájlok takarítása
-    rm -f "$BRIDGE_PID_FILE" "$TVCHART_PID_FILE" "$HMM_PID_FILE" "$PANEL_PID_FILE" "$INDICATOR_PID_FILE" "$ADVISOR_PID_FILE" "$COPILOT_PID_FILE" "$WATCHDOG_PID_FILE" /tmp/smc_live_trader_*.pid
+    rm -f "$BRIDGE_PID_FILE" "$TVCHART_PID_FILE" "$HMM_PID_FILE" "$PANEL_PID_FILE" "$INDICATOR_PID_FILE" "$ADVISOR_PID_FILE" "$COPILOT_PID_FILE" "$WATCHDOG_PID_FILE" "$V9_GUERRILLA_PID_FILE" /tmp/smc_live_trader_*.pid
     sleep 1
     if [ "$killed" -gt 0 ]; then
         echo "   ✅ $killed ragadt folyamat kilőve"
@@ -625,13 +653,26 @@ save_copilot_config(c)
     fi
 
     # Copilot Trader motor (smc_live_trader.py) indítása
-    local trader_pid=$(pgrep -f 'smc_live_trader.py' | head -1)
-    if [ -n "$trader_pid" ]; then
-        echo "$trader_pid" > "/tmp/smc_live_trader_${INSTRUMENT}.pid"
-        echo "✅ Copilot Trader (smc_live_trader.py) már fut (PID $trader_pid)"
+    # Ütközés-védelem: ha v9 Demo mód aktív BTCUSD-n, NEM futtatjuk a régi smc_live_trader-t egyszerre!
+    if [ "$INSTRUMENT" = "BTCUSD" ] && [ "$V9_GUERRILLA_MODE" = "demo" ]; then
+        local old_tr=$(pgrep -f 'smc_live_trader.py' 2>/dev/null)
+        if [ -n "$old_tr" ]; then
+            echo "🛡️  [v9 Demo] Régi smc_live_trader leállítása ($old_tr) az ütközés elkerüléséért..."
+            kill $old_tr 2>/dev/null || true
+            sleep 1
+            kill -9 $old_tr 2>/dev/null || true
+        fi
+        rm -f /tmp/smc_live_trader_*.pid
+        echo "ℹ️  [v9 Demo] Régi smc_live_trader kihagyva — kizárólag a v9 Gerilla 5m Demo motor kereskedik!"
     else
-        echo "🤖 Copilot Trader (smc_live_trader.py) indítása..."
-        bash /data/LGBM_copilot/smc_trader_start.sh
+        local trader_pid=$(pgrep -f 'smc_live_trader.py' | head -1)
+        if [ -n "$trader_pid" ]; then
+            echo "$trader_pid" > "/tmp/smc_live_trader_${INSTRUMENT}.pid"
+            echo "✅ Copilot Trader (smc_live_trader.py) már fut (PID $trader_pid)"
+        else
+            echo "🤖 Copilot Trader (smc_live_trader.py) indítása..."
+            bash /data/LGBM_copilot/smc_trader_start.sh
+        fi
     fi
 }
 
@@ -683,6 +724,64 @@ stop_copilot() {
         kill -9 $trader_pids 2>/dev/null || true
     fi
     rm -f /tmp/smc_live_trader_*.pid
+}
+
+# ─── V9 GUERRILLA 5m (SHADOW / DEMO) ───
+is_v9_guerrilla_running() {
+    if [ -f "$V9_GUERRILLA_PID_FILE" ] && kill -0 "$(cat "$V9_GUERRILLA_PID_FILE")" 2>/dev/null; then
+        return 0
+    fi
+    local pid=$(pgrep -f 'btc_v9_guerrilla/live_runner.py' | head -1)
+    if [ -n "$pid" ]; then
+        echo "$pid" > "$V9_GUERRILLA_PID_FILE"
+        return 0
+    fi
+    return 1
+}
+
+start_v9_guerrilla() {
+    if [ "$V9_GUERRILLA_MODE" = "off" ] || [ "$INSTRUMENT" != "BTCUSD" ] || [ "$BROKER" = "ADMIRALS" ]; then
+        echo "   ℹ️  v9 Gerilla 5m: KI (mód=${V9_GUERRILLA_MODE}, instrument=${INSTRUMENT})"
+        return 0
+    fi
+    if is_v9_guerrilla_running; then
+        echo "✅ v9 Gerilla 5m már fut (PID $(cat "$V9_GUERRILLA_PID_FILE"), mód=$V9_GUERRILLA_MODE)"
+        return 0
+    fi
+    echo "⚔️  v9 Gerilla 5m indítása (mód=$V9_GUERRILLA_MODE, symbol=$INSTRUMENT, TRA_TCN_DISABLED=1)..."
+    source "$VENV/bin/activate"
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=0 \
+    TRA_TCN_DISABLED=1 \
+    PYTHONPATH=/data/LGBM_copilot/src \
+    HISTORY_INIT_PATH="$HISTORY_INIT_PATH" \
+    V9_GUERRILLA_MODE="$V9_GUERRILLA_MODE" \
+    setsid nohup "$VENV/bin/python" -u "$V9_GUERRILLA_RUNNER" \
+        --mode "$V9_GUERRILLA_MODE" --symbol "$INSTRUMENT" \
+        >> "$V9_GUERRILLA_LOG" 2>&1 &
+    local pid=$!
+    echo "$pid" > "$V9_GUERRILLA_PID_FILE"
+    sleep 2
+    if kill -0 $pid 2>/dev/null; then
+        echo "   ✅ v9 Gerilla 5m fut (PID $pid, mód=$V9_GUERRILLA_MODE)"
+        echo "   📝 Log: $V9_GUERRILLA_LOG"
+    else
+        echo "   ❌ v9 Gerilla 5m indítás sikertelen!"
+        tail -10 "$V9_GUERRILLA_LOG" 2>/dev/null
+        rm -f "$V9_GUERRILLA_PID_FILE"
+        return 1
+    fi
+}
+
+stop_v9_guerrilla() {
+    if is_v9_guerrilla_running; then
+        local pid=$(cat "$V9_GUERRILLA_PID_FILE")
+        echo "⏹️  v9 Gerilla 5m leállítása (PID $pid)..."
+        kill "$pid" 2>/dev/null || true
+        sleep 1
+        kill -9 "$pid" 2>/dev/null || true
+    fi
+    pkill -f 'btc_v9_guerrilla/live_runner.py' 2>/dev/null || true
+    rm -f "$V9_GUERRILLA_PID_FILE"
 }
 
 # ─── WATCHDOG (Rendszer & Chart Watchdog) ───
@@ -797,6 +896,13 @@ show_status() {
     else
         echo "  🔴 Watchdog       nem fut"
     fi
+    if [ "$INSTRUMENT" = "BTCUSD" ]; then
+        if is_v9_guerrilla_running; then
+            echo "  🟢 v9 Gerilla 5m  PID $(cat "$V9_GUERRILLA_PID_FILE")  (mód=$V9_GUERRILLA_MODE)"
+        else
+            echo "  ⚪ v9 Gerilla 5m  nem fut (mód=$V9_GUERRILLA_MODE)"
+        fi
+    fi
     # QtWebEngine renderer
     local renderer_pids=$(pgrep -f 'QtWebEngineProcess.*renderer' 2>/dev/null)
     if [ -n "$renderer_pids" ]; then
@@ -810,15 +916,16 @@ case "${1:-start}" in
     start)
         if [ -n "$2" ]; then
             case "$2" in
-                bridge)    start_bridge ;;
-                tvchart)   start_tvchart ;;
-                hmm)       start_hmm ;;
-                panel)     start_panel ;;
-                indicator) start_indicator ;;
-                advisor)   start_advisor ;;
-                copilot)   start_copilot ;;
-                watchdog)  start_watchdog ;;
-                *) echo "❌ Ismeretlen modul: $2. Elérhető: bridge, tvchart, hmm, panel, indicator, advisor, watchdog"; exit 1 ;;
+                bridge)       start_bridge ;;
+                tvchart)      start_tvchart ;;
+                hmm)          start_hmm ;;
+                panel)        start_panel ;;
+                indicator)    start_indicator ;;
+                advisor)      start_advisor ;;
+                copilot)      start_copilot ;;
+                v9_guerrilla) start_v9_guerrilla ;;
+                watchdog)     start_watchdog ;;
+                *) echo "❌ Ismeretlen modul: $2. Elérhető: bridge, tvchart, hmm, panel, indicator, advisor, copilot, v9_guerrilla, watchdog"; exit 1 ;;
             esac
             exit 0
         fi
@@ -841,8 +948,9 @@ case "${1:-start}" in
         start_panel     || { echo "⚠️  Trading Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
         start_indicator || { echo "⚠️  Indicator Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
         start_advisor   || { echo "⚠️  Scalper Advisor indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
-        start_copilot   || { echo "⚠️  Copilot Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
-        start_watchdog  || { echo "⚠️  Watchdog indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
+        start_copilot      || { echo "⚠️  Copilot Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
+        start_v9_guerrilla || { echo "⚠️  v9 Gerilla 5m indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
+        start_watchdog     || { echo "⚠️  Watchdog indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
         echo ""
         show_status
         echo ""
@@ -857,15 +965,16 @@ case "${1:-start}" in
     stop)
         if [ -n "$2" ]; then
             case "$2" in
-                bridge)    stop_bridge ;;
-                tvchart)   stop_tvchart ;;
-                hmm)       stop_hmm ;;
-                panel)     stop_panel ;;
-                indicator) stop_indicator ;;
-                advisor)   stop_advisor ;;
-                copilot)   stop_copilot ;;
-                watchdog)  stop_watchdog ;;
-                *) echo "❌ Ismeretlen modul: $2. Elérhető: bridge, tvchart, hmm, panel, indicator, advisor, watchdog"; exit 1 ;;
+                bridge)       stop_bridge ;;
+                tvchart)      stop_tvchart ;;
+                hmm)          stop_hmm ;;
+                panel)        stop_panel ;;
+                indicator)    stop_indicator ;;
+                advisor)      stop_advisor ;;
+                copilot)      stop_copilot ;;
+                v9_guerrilla) stop_v9_guerrilla ;;
+                watchdog)     stop_watchdog ;;
+                *) echo "❌ Ismeretlen modul: $2. Elérhető: bridge, tvchart, hmm, panel, indicator, advisor, copilot, v9_guerrilla, watchdog"; exit 1 ;;
             esac
             exit 0
         fi
@@ -873,6 +982,7 @@ case "${1:-start}" in
         echo "║   TV + HMM — LEÁLLÍTÁS ($INSTRUMENT)              ║"
         echo "╚═══════════════════════════════════════════════════╝"
         stop_watchdog
+        stop_v9_guerrilla
         stop_copilot
         stop_btc_sigint
         stop_advisor
@@ -889,15 +999,16 @@ case "${1:-start}" in
         if [ -n "$2" ]; then
             echo "🔄 Célzott modul-újraindítás: $2..."
             case "$2" in
-                bridge)    stop_bridge; sleep 1; start_bridge ;;
-                tvchart)   stop_tvchart; sleep 1; start_tvchart ;;
-                hmm)       stop_hmm; sleep 1; start_hmm ;;
-                panel)     stop_panel; sleep 1; start_panel ;;
-                indicator) stop_indicator; sleep 1; start_indicator ;;
-                advisor)   stop_advisor; sleep 1; start_advisor ;;
-                copilot)   stop_copilot; sleep 1; start_copilot ;;
-                watchdog)  stop_watchdog; sleep 1; start_watchdog ;;
-                *) echo "❌ Ismeretlen modul: $2. Elérhető: bridge, tvchart, hmm, panel, indicator, advisor, watchdog"; exit 1 ;;
+                bridge)       stop_bridge; sleep 1; start_bridge ;;
+                tvchart)      stop_tvchart; sleep 1; start_tvchart ;;
+                hmm)          stop_hmm; sleep 1; start_hmm ;;
+                panel)        stop_panel; sleep 1; start_panel ;;
+                indicator)    stop_indicator; sleep 1; start_indicator ;;
+                advisor)      stop_advisor; sleep 1; start_advisor ;;
+                copilot)      stop_copilot; sleep 1; start_copilot ;;
+                v9_guerrilla) stop_v9_guerrilla; sleep 1; start_v9_guerrilla ;;
+                watchdog)     stop_watchdog; sleep 1; start_watchdog ;;
+                *) echo "❌ Ismeretlen modul: $2. Elérhető: bridge, tvchart, hmm, panel, indicator, advisor, copilot, v9_guerrilla, watchdog"; exit 1 ;;
             esac
             echo "✅ Modul-újraindítás ($2) kész!"
             exit 0
@@ -906,6 +1017,7 @@ case "${1:-start}" in
         echo "║   TV + HMM — ÚJRAINDÍTÁS ($INSTRUMENT)            ║"
         echo "╚═══════════════════════════════════════════════════╝"
         stop_watchdog
+        stop_v9_guerrilla
         stop_copilot
         stop_btc_sigint
         stop_advisor
@@ -930,8 +1042,9 @@ case "${1:-start}" in
         start_panel     || { echo "⚠️  Trading Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
         start_indicator || { echo "⚠️  Indicator Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
         start_advisor   || { echo "⚠️  Scalper Advisor indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
-        start_copilot   || { echo "⚠️  Copilot Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
-        start_watchdog  || { echo "⚠️  Watchdog indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
+        start_copilot      || { echo "⚠️  Copilot Panel indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
+        start_v9_guerrilla || { echo "⚠️  v9 Gerilla 5m indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
+        start_watchdog     || { echo "⚠️  Watchdog indítás elbukott, de folytatjuk!"; FAILED=$((FAILED+1)); }
         echo ""
         show_status
         if [ "$FAILED" -gt 0 ]; then

@@ -36,11 +36,39 @@ BULL_SCORE = [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0]
 # --- Teljesítmény-optimalizált gyorsítótár (Zéró GC mikrolag) ---
 _BRUSH_CACHE = {}
 
+_DEFAULT_PALETTE_6 = ['#ff4444', '#ff8844', '#888888', '#aaaaaa', '#44ff88', '#00ff44']
+_VOL_PALETTE_3 = ['#00cc88', '#ffcc00', '#ff3344']
+_GENERIC_PALETTE = ['#00cc88', '#44aaff', '#ffcc00', '#ff8844', '#ff3344', '#aa44ff', '#aaaaaa', '#00ff88']
+
+
+def configure_states(state_order, state_names):
+    """Dynamically reconfigure state schema for any K >= 2 (supports K=3 vol/shock and K=6 legacy)."""
+    global STATE_ORDER, STATE_NAMES, STATE_COLORS, BULL_SCORE
+    so = [int(x) for x in state_order]
+    sn = [str(x) for x in state_names]
+    k = len(sn)
+    if k < 2 or len(so) != k:
+        return
+    STATE_ORDER = so
+    STATE_NAMES = sn
+    if k == 3 and tuple(s.lower() for s in sn) == ('calm', 'active', 'shock'):
+        STATE_COLORS = list(_VOL_PALETTE_3)
+        BULL_SCORE = [-1.0, 0.0, 1.0]
+    elif k == 6:
+        STATE_COLORS = list(_DEFAULT_PALETTE_6)
+        BULL_SCORE = [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0]
+    else:
+        STATE_COLORS = [_GENERIC_PALETTE[i % len(_GENERIC_PALETTE)] for i in range(k)]
+        BULL_SCORE = np.linspace(-1.0, 1.0, k).tolist()
+    _BRUSH_CACHE.clear()
+
+
 def _get_cached_brush(rang, conf):
+    rang_i = max(0, min(len(STATE_COLORS) - 1, int(rang)))
     alpha_lvl = int(max(0.3, min(1.0, float(conf))) * 10) * 25
-    key = (int(rang), alpha_lvl)
+    key = (rang_i, alpha_lvl)
     if key not in _BRUSH_CACHE:
-        c = QColor(STATE_COLORS[rang])
+        c = QColor(STATE_COLORS[rang_i])
         c.setAlpha(min(255, alpha_lvl))
         _BRUSH_CACHE[key] = pg.mkBrush(c)
     return _BRUSH_CACHE[key]
@@ -77,9 +105,10 @@ class PosteriorCircleWidget(QWidget):
         self.setMinimumSize(400, 400)
         self.setStyleSheet("background-color: #0d0d0d;")
         # Adat cache
-        self._gamma = np.array([1/6] * 6)        # uniform default
+        k_init = max(1, len(STATE_NAMES))
+        self._gamma = np.array([1.0 / k_init] * k_init)        # uniform default
         self._dq_speed = 0.0
-        self._dq_direction = [0.0] * 6
+        self._dq_direction = [0.0] * k_init
         self._curr_state = 0
         self._curr_state_name = '---'
         self._state_confidence = 0.0
@@ -99,14 +128,33 @@ class PosteriorCircleWidget(QWidget):
             self.update()
         # Ha nincs TRAP, nem frissítünk (spórolunk)
 
+    def sync_state_config(self):
+        """Sync internal buffer size when dynamic state count K changes."""
+        k = max(1, len(STATE_NAMES))
+        if len(self._gamma) != k:
+            self._gamma = np.full(k, 1.0 / k, dtype=float)
+        if len(self._dq_direction) != k:
+            self._dq_direction = [0.0] * k
+        self.update()
+
     def set_data(self, gamma, dq_speed, dq_direction, curr_state,
                   curr_state_name, state_confidence,
                   is_interrupted=False, is_building=False, is_dissolving=False):
         """Adat frissítése a ZMQ üzenetből."""
-        if gamma and len(gamma) == 6:
+        k = max(1, len(STATE_NAMES))
+        if gamma and len(gamma) == k:
             self._gamma = np.array(gamma, dtype=float)
+        elif gamma and len(gamma) >= 2:
+            self._gamma = np.array(gamma, dtype=float)
+            k = len(self._gamma)
         self._dq_speed = float(dq_speed or 0.0)
-        self._dq_direction = list(dq_direction) if dq_direction else [0.0] * 6
+        if dq_direction:
+            dq_list = list(dq_direction)
+            if len(dq_list) < k:
+                dq_list.extend([0.0] * (k - len(dq_list)))
+            self._dq_direction = dq_list[:k]
+        else:
+            self._dq_direction = [0.0] * k
         self._curr_state = int(curr_state) if curr_state is not None else 0
         self._curr_state_name = curr_state_name or '---'
         self._state_confidence = float(state_confidence or 0.0)
@@ -144,21 +192,22 @@ class PosteriorCircleWidget(QWidget):
         self._draw_labels(painter, cx, cy, radius)
 
     def _draw_pie(self, painter, cx, cy, radius):
-        """6 szektor kördiagram — γ_t alapján, state_names sorrendjében (bear→bull)."""
-        # A szektorokat a rangsor szerint rajzoljuk (bear=első, bull=utolsó)
-        # gamma Viterbi index alapján van, state_order alapján rendeljük ranghoz
+        """K szektor kördiagram — γ_t alapján, state_names sorrendjében."""
+        k = min(len(STATE_ORDER), len(STATE_NAMES), len(self._gamma))
+        if k <= 0:
+            return
         total = float(self._gamma.sum())
         if total <= 0:
             total = 1.0
-        # Kezdő szög: fent (90° a Qt-ban, de -90° a 0°-tól)
-        # Óra járásával: bear fent, bull lent (bull = jó = fent konvenció miatt felcseréljük)
         start_angle = 90 * 16  # Qt 1/16 fok
-        for rang in range(6):
+        for rang in range(k):
             viterbi_idx = STATE_ORDER[rang]
+            if viterbi_idx >= len(self._gamma):
+                continue
             prob = float(self._gamma[viterbi_idx]) / total
             span = int(prob * 360 * 16)
             if span > 0:
-                color = QColor(STATE_COLORS[rang])
+                color = QColor(STATE_COLORS[rang % len(STATE_COLORS)])
                 # Aktív állapot = telítettebb szín
                 if viterbi_idx == self._curr_state:
                     color = color.lighter(130)
@@ -175,17 +224,13 @@ class PosteriorCircleWidget(QWidget):
         """dq/dt vektor nyíl — a kör közepéről kifelé, preattentív színkódolás."""
         if self._dq_speed < 0.001:
             return  # nincs mozgás
-        # A dq/dt vektor 6-dimenziós — vetítsük 2D-re a bull_score alapján
-        # x = bull irányú mozgás (dq_dt * bull_score[rang]) súlyozott
-        # y = változás nagysága (dq_speed)
+        k = min(len(STATE_ORDER), len(STATE_NAMES), len(BULL_SCORE))
         dx_total, dy_total = 0.0, 0.0
-        for rang in range(6):
+        for rang in range(k):
             viterbi_idx = STATE_ORDER[rang]
             dq_i = float(self._dq_direction[viterbi_idx]) if viterbi_idx < len(self._dq_direction) else 0.0
-            # x: bull_score alapján (bear=bal, bull=jobb)
             dx_total += dq_i * BULL_SCORE[rang]
-            # y: bármelyik állapot változása hozzájárul (de jellemzően 1-2 állapoté)
-            dy_total += abs(dq_i) * 0.3  # kisebb súly
+            dy_total += abs(dq_i) * 0.3
         # Normalizálás és skálázás a sugárhoz
         vec_len = np.sqrt(dx_total**2 + dy_total**2)
         if vec_len < 0.001:
@@ -225,19 +270,20 @@ class PosteriorCircleWidget(QWidget):
 
     def _draw_labels(self, painter, cx, cy, radius):
         """Szektor nevek a körön kívül + központi label (állapot + % + flag)."""
-        # 1. Szektor nevek (6 állapot, a szektor közepén kívül)
+        k = min(len(STATE_ORDER), len(STATE_NAMES), len(self._gamma))
+        if k <= 0:
+            return
+        step_deg = 360.0 / float(k)
         label_radius = radius + 28
-        for rang in range(6):
-            # Szektor közepének szöge: 90° - (rang + 0.5) * 60° (óra járás)
-            angle_deg = 90 - (rang + 0.5) * 60
+        for rang in range(k):
+            angle_deg = 90.0 - (rang + 0.5) * step_deg
             angle_rad = np.radians(angle_deg)
             lx = cx + label_radius * np.cos(angle_rad)
             ly = cy - label_radius * np.sin(angle_rad)
-            # Szöveg
             name = STATE_NAMES[rang]
             viterbi_idx = STATE_ORDER[rang]
-            prob = float(self._gamma[viterbi_idx])
-            color = QColor(STATE_COLORS[rang])
+            prob = float(self._gamma[viterbi_idx]) if viterbi_idx < len(self._gamma) else 0.0
+            color = QColor(STATE_COLORS[rang % len(STATE_COLORS)])
             if viterbi_idx == self._curr_state:
                 color = color.lighter(140)
                 font_size, weight = 11, QFont.Weight.Bold
@@ -256,7 +302,7 @@ class PosteriorCircleWidget(QWidget):
         painter.drawEllipse(QPointF(cx, cy), inner_r, inner_r)
 
         # 3. Központi label: állapot név + valószínűség
-        curr_rang = _viterbi_to_rang(self._curr_state)
+        curr_rang = max(0, min(len(STATE_COLORS) - 1, _viterbi_to_rang(self._curr_state)))
         curr_color = QColor(STATE_COLORS[curr_rang])
         painter.setFont(QFont('DejaVu Sans', 14, QFont.Weight.Bold))
         painter.setPen(QPen(curr_color))
@@ -600,9 +646,9 @@ class TimelineWidget(QWidget):
         self._plot_state.setLabel('bottom', 'HMM frissítés sorszáma')
         self._plot_state.setTitle('Állapot idősor (folytonos rezsim trajektória + színkódolt pontok)',
                                     color='#00d2ff', size='10pt')
-        self._plot_state.setYRange(-0.5, 5.5)
-        # Y-tengely: állapot nevek (bear=0 → bull=5)
-        ticks = [[(i, STATE_NAMES[i]) for i in range(6)]]
+        k = max(1, len(STATE_NAMES))
+        self._plot_state.setYRange(-0.5, k - 0.5)
+        ticks = [[(i, STATE_NAMES[i]) for i in range(k)]]
         self._plot_state.getAxis('left').setTicks(ticks)
         # Folytonos állapot-trajektória görbe (összeköti az állapotváltásokat, azonnal látható menet)
         self._state_curve = self._plot_state.plot(
@@ -673,6 +719,14 @@ class TimelineWidget(QWidget):
         layout.addWidget(self._info)
 
 
+    def sync_state_config(self):
+        """Sync Timeline Y-axis range and ticks to active state schema."""
+        k = max(1, len(STATE_NAMES))
+        self._plot_state.setYRange(-0.5, k - 0.5)
+        ticks = [[(i, STATE_NAMES[i]) for i in range(k)]]
+        self._plot_state.getAxis('left').setTicks(ticks)
+        self._refresh()
+
     def set_data(self, curr_state, state_conf, dq_speed,
                   is_building=False, is_dissolving=False, is_interrupted=False):
         """Adat frissítése a ZMQ üzenetből (1 valódi HMM frissítés = 1 hívás).
@@ -700,8 +754,9 @@ class TimelineWidget(QWidget):
         # === FELSŐ plot — állapot idősor cellák + folytonos trajektória görbe ===
         self._state_curve.setData(x, state_list)
         if hasattr(self, '_state_ref_line') and state_list:
-            self._state_ref_line.setPos(state_list[-1])
-            self._state_ref_line.label.setText(f"Aktuális: {STATE_NAMES[state_list[-1]]}")
+            last_r = max(0, min(len(STATE_NAMES) - 1, int(state_list[-1])))
+            self._state_ref_line.setPos(last_r)
+            self._state_ref_line.label.setText(f"Aktuális: {STATE_NAMES[last_r]}")
         spots = [{'pos': (i, state_list[i]), 'brush': _get_cached_brush(state_list[i], self._conf[i]),
                   'pen': _WHITE_PEN_1PX} for i in range(n)]
         self._state_scatter.setData(spots)
@@ -748,11 +803,11 @@ class TimelineWidget(QWidget):
         """Info label frissítése — aktuális állapot + irány preattentív színkódolás."""
         if not self._state:
             return
-        rang = self._state[-1]
+        rang = max(0, min(len(STATE_NAMES) - 1, int(self._state[-1])))
         conf = self._conf[-1]
         dq = self._dq_speed[-1]
         state_name = STATE_NAMES[rang]
-        state_col = STATE_COLORS[rang]
+        state_col = STATE_COLORS[rang % len(STATE_COLORS)]
         # dq szín (kék/sárga/piros küszöb szerint)
         if self._is_interrupted[-1]:
             dq_col = '#ff0000'
@@ -825,11 +880,11 @@ class SankeyWidget(QWidget):
         self._plot_sankey.setLabel('bottom', 'bal = forrás állapot, jobb = cél állapot')
         self._plot_sankey.setTitle('Markov átmenet mátrix (Sankey) — vonalvastagság = A[i,j]',
                                      color='#00d2ff', size='10pt')
-        self._plot_sankey.setLabel('left', 'állapot rang (0=bear → 5=bull)')
+        k = max(1, len(STATE_NAMES))
+        self._plot_sankey.setLabel('left', f'állapot rang (0={STATE_NAMES[0]} → {k - 1}={STATE_NAMES[-1]})')
         self._plot_sankey.setXRange(-0.5, 10.5)
-        self._plot_sankey.setYRange(-0.7, 5.7)
-        # Y-tengely: állapot nevek
-        ticks = [[(i, STATE_NAMES[i]) for i in range(6)]]
+        self._plot_sankey.setYRange(-0.7, k - 0.3)
+        ticks = [[(i, STATE_NAMES[i]) for i in range(k)]]
         self._plot_sankey.getAxis('left').setTicks(ticks)
         self._plot_sankey.getAxis('bottom').setStyle(showValues=False)
         # Csúcsok (csomópontok) — ScatterPlotItem
@@ -844,7 +899,7 @@ class SankeyWidget(QWidget):
         # === ALSÓ plot — állapot eloszlás (stationary + γ_t overlay) ===
         self._plot_dist = pg.PlotWidget(background='#0d0d0d')
         self._plot_dist.showGrid(x=True, y=True, alpha=0.15)
-        self._plot_dist.setLabel('bottom', 'állapot rang (0=bear → 5=bull)')
+        self._plot_dist.setLabel('bottom', f'állapot rang (0={STATE_NAMES[0]} → {k - 1}={STATE_NAMES[-1]})')
         self._plot_dist.setLabel('left', 'valószínűség [0..1]')
         self._plot_dist.setTitle('Állapot eloszlás — oszlop = π* (stacionárius), '
                                   'kék szaggatott = γ_t (jelenlegi posterior)',
@@ -870,6 +925,19 @@ class SankeyWidget(QWidget):
         layout.addWidget(self._info)
 
 
+    def sync_state_config(self):
+        """Sync Sankey and distribution axes to active state schema."""
+        k = max(1, len(STATE_NAMES))
+        self._plot_sankey.setYRange(-0.7, k - 0.3)
+        self._plot_sankey.setLabel('left', f'állapot rang (0={STATE_NAMES[0]} → {k - 1}={STATE_NAMES[-1]})')
+        self._plot_dist.setLabel('bottom', f'állapot rang (0={STATE_NAMES[0]} → {k - 1}={STATE_NAMES[-1]})')
+        ticks = [[(i, STATE_NAMES[i]) for i in range(k)]]
+        self._plot_sankey.getAxis('left').setTicks(ticks)
+        self._plot_dist.getAxis('bottom').setTicks(ticks)
+        self._refresh_sankey()
+        self._refresh_distribution()
+        self._update_info()
+
     def set_data(self, transmat, stationary, posterior,
                   curr_state=-1, curr_state_name='---'):
         """Adat frissítése a ZMQ üzenetből.
@@ -889,44 +957,40 @@ class SankeyWidget(QWidget):
 
     def _refresh_sankey(self):
         """Sankey vonalak rajzolása a transmat alapján (A[i,j] > MIN_FLOW)."""
-        # Régi vonalak törlése
         for line in self._flow_lines:
             self._plot_sankey.removeItem(line)
         self._flow_lines.clear()
-        # Csomópontok (bal + jobb)
+        k = min(len(STATE_ORDER), len(STATE_NAMES))
+        if k <= 0:
+            return
         left_spots, right_spots = [], []
-        for rang in range(6):
-            color = QColor(STATE_COLORS[rang])
+        for rang in range(k):
+            color = QColor(STATE_COLORS[rang % len(STATE_COLORS)])
             left_spots.append({'pos': (0, rang), 'brush': pg.mkBrush(color),
                                  'pen': pg.mkPen('#fff', width=1)})
             right_spots.append({'pos': (10, rang), 'brush': pg.mkBrush(color),
                                   'pen': pg.mkPen('#fff', width=1)})
         self._nodes_left.setData(left_spots)
         self._nodes_right.setData(right_spots)
-        # Vonalak — csak ahol A[i,j] > MIN_FLOW
-        if not self._transmat or len(self._transmat) < 6:
+        if not self._transmat or len(self._transmat) < k:
             return
-        for rang_i in range(6):      # forrás rang
-            vi = STATE_ORDER[rang_i]  # Viterbi index a rang_i-hez
+        for rang_i in range(k):
+            vi = STATE_ORDER[rang_i]
             if vi >= len(self._transmat):
                 continue
             row = self._transmat[vi]
-            for rang_j in range(6):  # cél rang
+            for rang_j in range(k):
                 vj = STATE_ORDER[rang_j]
                 if vj >= len(row):
                     continue
                 aij = float(row[vj])
                 if aij < self.MIN_FLOW:
                     continue
-                # Vonal színe = forrás állapot színe (rang szerint!)
-                color = QColor(STATE_COLORS[rang_i])
-                # Áttetszőség = valószínőség (ritka átmenet halványabb)
+                color = QColor(STATE_COLORS[rang_i % len(STATE_COLORS)])
                 alpha = int(80 + 175 * min(1.0, aij / 0.5))
                 color.setAlpha(alpha)
-                # Vonalvastagság = A[i,j] * 20 (max ~20px a 0.5 feletti értékeknél)
                 width = max(1.0, aij * 20)
                 pen = pg.mkPen(color, width=width, style=Qt.PenStyle.SolidLine)
-                # Vonal létrehozása: (0, rang_i) → (10, rang_j), kis görbítéssel
                 t = [0, 5, 10]
                 y_path = [rang_i, (rang_i + rang_j) / 2.0, rang_j]
                 line = pg.PlotCurveItem(t, y_path, pen=pen)
@@ -935,22 +999,19 @@ class SankeyWidget(QWidget):
 
     def _refresh_distribution(self):
         """Oszlopdiagram (stacionárius) + γ_t overlay (posterior) frissítése."""
-        if not self._stationary or len(self._stationary) < 6:
+        k = min(len(STATE_ORDER), len(STATE_NAMES))
+        if k <= 0 or not self._stationary or len(self._stationary) < k:
             self._bar_stat.setOpts(x=[], height=[])
             self._gamma_curve.setData([], [])
             return
-        # Oszlopok: x = rang 0-5, height = π*[rang], szín = állapot színe
-        # stationary Viterbi index sorrendben van → STATE_ORDER[rang] konverzió!
-        xs = list(range(6))
+        xs = list(range(k))
         heights = [max(0.0, float(self._stationary[STATE_ORDER[rang]]))
-                    for rang in range(6)]
-        brushes = [pg.mkBrush(STATE_COLORS[rang]) for rang in range(6)]
+                    for rang in range(k)]
+        brushes = [pg.mkBrush(STATE_COLORS[rang % len(STATE_COLORS)]) for rang in range(k)]
         self._bar_stat.setOpts(x=xs, height=heights, width=0.6, brushes=brushes)
-        # γ_t overlay (kék szaggatott vonal) — a posterior
-        # posterior is Viterbi index sorrendben → STATE_ORDER[rang] konverzió!
-        if self._posterior and len(self._posterior) >= 6:
+        if self._posterior and len(self._posterior) >= k:
             gammas = [max(0.0, float(self._posterior[STATE_ORDER[rang]]))
-                       for rang in range(6)]
+                       for rang in range(k)]
             self._gamma_curve.setData(xs, gammas)
         else:
             self._gamma_curve.setData([], [])
@@ -959,12 +1020,12 @@ class SankeyWidget(QWidget):
         """Info label — domináns átmenet + leggyakoribb állapot."""
         if not self._transmat or not self._stationary:
             return
-        # Domináns off-diagonal átmenet (legnagyobb A[i,j], ahol i != j)
+        k = min(len(STATE_ORDER), len(STATE_NAMES))
         dom_trans_name = '---'
         dom_trans_val = 0.0
-        for i in range(min(6, len(self._transmat))):
+        for i in range(min(k, len(self._transmat))):
             row = self._transmat[i]
-            for j in range(min(6, len(row))):
+            for j in range(min(k, len(row))):
                 if i == j:
                     continue
                 aij = float(row[j])
@@ -972,17 +1033,16 @@ class SankeyWidget(QWidget):
                     dom_trans_val = aij
                     ri = _viterbi_to_rang(i)
                     rj = _viterbi_to_rang(j)
-                    dom_trans_name = f"{STATE_NAMES[ri]}→{STATE_NAMES[rj]}"
-        # Self-loop (diagonális) az aktuális állapotra — trend stabilitás
+                    if ri < len(STATE_NAMES) and rj < len(STATE_NAMES):
+                        dom_trans_name = f"{STATE_NAMES[ri]}→{STATE_NAMES[rj]}"
         self_loop_val = 0.0
         if 0 <= self._curr_state < len(self._transmat):
             row = self._transmat[self._curr_state]
             if 0 <= self._curr_state < len(row):
                 self_loop_val = float(row[self._curr_state])
-        # Leggyakoribb állapot a stacionáriusban (stationary is Viterbi index sorrend!)
         most_common_idx = int(np.argmax(self._stationary)) if self._stationary else 0
         most_common_rang = _viterbi_to_rang(most_common_idx)
-        most_common_name = STATE_NAMES[most_common_rang] if most_common_rang < 6 else '---'
+        most_common_name = STATE_NAMES[most_common_rang] if 0 <= most_common_rang < len(STATE_NAMES) else '---'
         most_common_val = float(self._stationary[most_common_idx]) if most_common_idx < len(self._stationary) else 0.0
         # Self-loop szín (zöld = stabil trend, sárga = közepes, piros = instabil)
         if self_loop_val > 0.85:

@@ -12,6 +12,9 @@ Kifejezetten 1600x900 és többmonitoros elrendezésre tervezve:
 
 import sys
 import os
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 import time
 import json
 import threading
@@ -27,7 +30,7 @@ import numpy as np
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QFrame, QProgressBar, QTextEdit, QGridLayout,
-    QTabWidget, QTextBrowser, QScrollArea
+    QTabWidget, QTextBrowser, QScrollArea, QSizePolicy
 )
 from PyQt5.QtCore import QThread, pyqtSignal, Qt, QTimer, QRectF
 from PyQt5.QtGui import QColor, QFont, QPainter, QBrush, QPen
@@ -40,6 +43,11 @@ from instrument_profiles import (
     get_instrument_profile,
     build_tcn_guide_html,
     format_hmm_micro_contrast,
+)
+from commander_hud_formatter import (
+    extract_commander_snapshot,
+    format_commander_hud_html,
+    resolve_btc_hmm_truth,
 )
 
 
@@ -213,7 +221,7 @@ class ZMQFeedWorker(QThread):
                     msg = msg[4:]
                 data = json.loads(msg)
                 self.new_data_signal.emit(data)
-                self.msleep(15)  # Max ~60 Hz rate limit
+                self.msleep(35)  # Max ~28 Hz rate limit (reduces CPU overhead)
             except zmq.Again:
                 # Stabil kapcsolat: csak akkor tekintjük lekapcsoltnak, ha 10 mp-ig egyetlen tick sem érkezik
                 # Ezzel megszűnik a piaci csendek (2-5 mp) alatti indokolatlan "🔴 Nincs jel" villogás
@@ -651,6 +659,8 @@ COMMANDER_MTF_GUIDE_HTML = """
         <li><b style="color: #e57373;">DUNKIRK_EVACUATE:</b> Rendezett kiürítés — elakadt vagy HMM-sokkal sújtott vesztes láb vágása.</li>
     </ul>
     <p style="margin-top: 2px; margin-bottom: 10px; font-size: 12px;">
+        • <b>Színjelzés (javítva!):</b> a Playbook neve mostantól <b>fix szerepszínű</b> (a fenti lista szerint), az irányt pedig külön jelzi mellette:
+        <b style="color:#2ecc71;">▲LONG</b> / <b style="color:#ff6b6b;">▼SHORT</b> / <b style="color:#facc15;">●SEMLEGES</b>.<br>
         • <b>Zárójeles jelzők:</b> konfidencia <b>%</b> | <b>🚀BLITZ</b> (aktív trend-áttörés) vs <b>🧭STD</b> (normál rezsim) |
         <b>🔒Xs</b> hiszterézis-zár (ennyi másodpercig nem hagyja tickről tickre ugrálni a playbookot).
     </p>
@@ -876,6 +886,18 @@ class AdvisorMainWindow(QMainWindow):
     def __init__(self, symbol: str = "XAUUSD"):
         super().__init__()
         self.symbol = normalize_symbol(symbol)
+        try:
+            import torch as _torch_init
+            if not _torch_init.cuda.is_available():
+                _torch_init.set_num_threads(2)
+        except Exception:
+            pass
+        self._has_cuda = False
+        try:
+            import torch as _torch_c
+            self._has_cuda = bool(_torch_c.cuda.is_available())
+        except Exception:
+            self._has_cuda = False
         self.profile = get_instrument_profile(self.symbol)
         self._decimals = 5 if any(k in self.symbol for k in ['EUR', 'GBP']) else (3 if 'JPY' in self.symbol else 2)
         self.setWindowTitle(self.profile["advisor_title"])
@@ -1117,6 +1139,22 @@ class AdvisorMainWindow(QMainWindow):
         row2.addStretch()
         row2.addWidget(self.frame_veto)
         top_layout.addLayout(row2)
+
+        # 3. sor: Parancsnok Szemüveg HUD (fix magasságú, nem ugrál)
+        self.lbl_top_cmd_hud = QLabel("🎖️ <b>PARANCSNOK:</b> Várakozás élő adatra...")
+        self.lbl_top_cmd_hud.setTextFormat(Qt.RichText)
+        self.lbl_top_cmd_hud.setWordWrap(True)
+        self.lbl_top_cmd_hud.setMinimumWidth(0)
+        self.lbl_top_cmd_hud.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.lbl_top_cmd_hud.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.lbl_top_cmd_hud.setFixedHeight(78)
+        self.lbl_top_cmd_hud.setStyleSheet(
+            "color: #cbd5e1; font-size: 10.5px; padding: 3px 8px; "
+            "background-color: #0d1117; border: 1px solid #1e3a5f; border-radius: 4px;"
+        )
+        if not self.profile.get("has_deep_l2_commander"):
+            self.lbl_top_cmd_hud.hide()
+        top_layout.addWidget(self.lbl_top_cmd_hud)
 
         root_layout.addWidget(top_frame)
 
@@ -1556,9 +1594,11 @@ class AdvisorMainWindow(QMainWindow):
             cmd_l.setContentsMargins(4, 2, 4, 2)
             cmd_l.setSpacing(1)
             self.lbl_btc_cmd_status = QLabel("🎖️ <b>PARANCSNOK:</b> <span style='color:#94a3b8;'>várakozás telemetriára...</span>")
+            self.lbl_btc_cmd_status.setTextFormat(Qt.RichText)
             self.lbl_btc_cmd_status.setWordWrap(True)
             self.lbl_btc_cmd_status.setStyleSheet("color: #e2e8f0; font-size: 10px;")
             self.lbl_btc_cmd_meta = QLabel("MCTS: — | DEFCON: — | SL-Pajzs: 0 | Pilóta/Bot: —")
+            self.lbl_btc_cmd_meta.setTextFormat(Qt.RichText)
             self.lbl_btc_cmd_meta.setWordWrap(True)
             self.lbl_btc_cmd_meta.setStyleSheet("color: #94a3b8; font-size: 10px; font-family: monospace;")
             cmd_l.addWidget(self.lbl_btc_cmd_status)
@@ -1983,8 +2023,9 @@ class AdvisorMainWindow(QMainWindow):
 
         # Aszinkron háttér kiértékelés a GUI és az élő tick-adatfolyam blokkolása nélkül (Reszponzív 1.0s ráta, 200 bar)
         now_ts = time.time()
+        _eval_iv = 1.0 if getattr(self, "_has_cuda", False) else 3.0
         if len(self.bars_buffer) >= 20:
-            if bar_closed or (now_ts - self._last_eval_time >= 1.0) or (self._cached_eval_res is None):
+            if bar_closed or (now_ts - self._last_eval_time >= _eval_iv) or (self._cached_eval_res is None):
                 self._last_eval_time = now_ts
                 self.eval_worker.trigger_eval(
                     list(self.bars_buffer), spread, price, data
@@ -2323,10 +2364,20 @@ class AdvisorMainWindow(QMainWindow):
         self.lbl_hmm_r1.setText(f"E[r1]:<b>{r1:+.3f}</b> | Tartam:<b>{dur:.1f}b</b>")
         self.lbl_hmm_stats_extra.setText(f"Erő:<b>{tr_str:.2f}</b> | Vol:<b>{vol:.1f}σ</b> | LL:<b>{h_ll:.0f}</b>")
 
+        _is_btc_cmd = bool(self.profile.get("has_deep_l2_commander"))
+        _hmm_truth_adv = (
+            resolve_btc_hmm_truth(self._get_cached_btc_tel()) if _is_btc_cmd else {"actual_blocked": True}
+        )
         if rare_trans:
-            tactic = "🚨 RITKA ÁTMENET DETEKTÁLVA! Intézményi likviditási csapda veszély — Új pozíció tiltott!"
+            if _is_btc_cmd and not _hmm_truth_adv.get("actual_blocked"):
+                tactic = "🟡 HMM FIGYELMEZTETÉS (info): ritka átmenet — a BTC Parancsnok csak közvetlen ellen-sokknál fékez!"
+            else:
+                tactic = "🚨 RITKA ÁTMENET DETEKTÁLVA! Intézményi likviditási csapda veszély — Új pozíció tiltott!"
         elif is_i:
-            tactic = "⚠️ MEGTÖRT REZSIM! Hirtelen ellenirányú rántás (Trap) — Zárd a veszélyeztetett skalpokat!"
+            if _is_btc_cmd and not _hmm_truth_adv.get("actual_blocked"):
+                tactic = "🟡 MEGTÖRT REZSIM (info): helyi rántás gyanú — a BTC Parancsnok nincs letiltva!"
+            else:
+                tactic = "⚠️ MEGTÖRT REZSIM! Hirtelen ellenirányú rántás (Trap) — Zárd a veszélyeztetett skalpokat!"
         elif 'BULL' in regime_name and is_b:
             tactic = "🟢 Erős felépülő trend — Vételi momentum követése ajánlott."
         elif 'BEAR' in regime_name and is_b:
@@ -2340,7 +2391,10 @@ class AdvisorMainWindow(QMainWindow):
         self.lbl_hmm_tactic.setText(f"Ajánlott taktika: <i>{tactic}</i>")
         if hasattr(self, "lbl_hmm_analysis"):
             if rare_trans or is_i or hmm_level == "critical":
-                terrain_s = "<b style='color:#fca5a5;'>🔴 VÉSZFÉK:</b> sokk/csapda gyanú, támadás tiltott"
+                if _is_btc_cmd and not _hmm_truth_adv.get("actual_blocked"):
+                    terrain_s = "<b style='color:#fde047;'>🟡 HMM FIGYELMEZTETÉS (info):</b> helyi sokk/csapda gyanú — BTC Parancsnok nincs tiltva"
+                else:
+                    terrain_s = "<b style='color:#fca5a5;'>🔴 VÉSZFÉK (AKTÍV):</b> sokk/csapda gyanú, támadás tiltott"
             elif ent >= h_w or s_osc > 0.30 or "FLAT" in regime_name:
                 terrain_s = "<b style='color:#fcd34d;'>🟡 Sávos / Óvatos:</b> gyenge él, szűk célár"
             else:
@@ -2352,6 +2406,51 @@ class AdvisorMainWindow(QMainWindow):
                 f"• <b>Rajtaütés-terep:</b> {terrain_s}"
             )
 
+    def _get_cached_btc_tel(self) -> Optional[dict]:
+        tel = getattr(self, "_last_btc_tel", None)
+        if tel is not None:
+            return tel
+        for p in (
+            "/data/LGBM_copilot/state/copilot_telemetry_BTCUSD.json",
+            "/data/LGBM_copilot/state/copilot_telemetry.json",
+        ):
+            if os.path.exists(p):
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        tel = json.load(f)
+                    self._last_btc_tel = tel
+                    return tel
+                except Exception:
+                    continue
+        return None
+
+    def _apply_veto_banner(self, vetoes: list):
+        self._last_vetoes = list(vetoes or [])
+        if self.profile.get("has_deep_l2_commander"):
+            hmm_truth = resolve_btc_hmm_truth(self._get_cached_btc_tel())
+            if hmm_truth.get("actual_blocked"):
+                self.frame_veto.setStyleSheet("#frame_veto { background-color: #2b1618; border: 1.5px solid #b84040; border-radius: 4px; }")
+                self.lbl_veto_text.setText(f"🔴 PARANCSNOK FÉK: {hmm_truth['actual_reason']}")
+                self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #fca5a5; background: transparent;")
+            elif self._last_vetoes or hmm_truth.get("advisory_warn"):
+                short_v = "; ".join(self._last_vetoes) if self._last_vetoes else hmm_truth.get("advisory_reason", "HMM")
+                self.frame_veto.setStyleSheet("#frame_veto { background-color: #2b2112; border: 1.5px solid #b36224; border-radius: 4px; }")
+                self.lbl_veto_text.setText(f"🟡 RADAR FIGY. (BTC NEM TILTOTT): {short_v}")
+                self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #fde047; background: transparent;")
+            else:
+                self.frame_veto.setStyleSheet("#frame_veto { background-color: #142319; border: 1.5px solid #389b5c; border-radius: 4px; }")
+                self.lbl_veto_text.setText("🟢 PARANCSNOK: KERESKEDHETŐ")
+                self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #86efac; background: transparent;")
+            return
+        if self._last_vetoes:
+            self.frame_veto.setStyleSheet("#frame_veto { background-color: #2b1618; border: 1.5px solid #b84040; border-radius: 4px; }")
+            self.lbl_veto_text.setText(f"🔴 VÉTÓ: {'; '.join(self._last_vetoes)}")
+            self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #fca5a5; background: transparent;")
+        else:
+            self.frame_veto.setStyleSheet("#frame_veto { background-color: #142319; border: 1.5px solid #389b5c; border-radius: 4px; }")
+            self.lbl_veto_text.setText("🟢 VÉTÓ: PIAC KERESKEDHETŐ")
+            self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #86efac; background: transparent;")
+
     def _update_display(self, res: dict, current_price: float = 0.0, raw_data: Optional[dict] = None):
         if raw_data is None:
             raw_data = self._last_raw_data
@@ -2359,16 +2458,8 @@ class AdvisorMainWindow(QMainWindow):
         guard = res.get('guardian', {})
         self._update_fast_account(raw_data, current_price=current_price, guard=guard)
 
-        # Vétó sáv (Szemkímélő, finoman szürkített tónusok)
-        vetoes = res.get('vetoes', [])
-        if vetoes:
-            self.frame_veto.setStyleSheet("#frame_veto { background-color: #2b1618; border: 1.5px solid #b84040; border-radius: 4px; }")
-            self.lbl_veto_text.setText(f"🔴 VÉTÓ: {'; '.join(vetoes)}")
-            self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #fca5a5; background: transparent;")
-        else:
-            self.frame_veto.setStyleSheet("#frame_veto { background-color: #142319; border: 1.5px solid #389b5c; border-radius: 4px; }")
-            self.lbl_veto_text.setText("🟢 VÉTÓ: PIAC KERESKEDHETŐ")
-            self.lbl_veto_text.setStyleSheet("font-weight: bold; font-size: 11px; color: #86efac; background: transparent;")
+        # Vétó sáv (egységesített: BTC-nél csak valódi Parancsnok féknél piros)
+        self._apply_veto_banner(res.get('vetoes', []))
 
         # ----------------------------------------------------------------------
         # 1. BAL OSZLOP: HMM Frissítés
@@ -2855,7 +2946,9 @@ class AdvisorMainWindow(QMainWindow):
                 sig_live = None
 
         now_ts = time.time()
+        self._last_btc_tel = tel
         self._update_header_trading_result(tel=tel)
+        self._apply_veto_banner(getattr(self, "_last_vetoes", []))
         btc = (tel or {}).get("btc_fa_lgbm_mcts") or {}
         tel_age = (now_ts - float((tel or {}).get("timestamp", 0.0) or 0.0)) if tel else 9999.0
         l2 = btc.get("l2_commander") or {}
@@ -2864,40 +2957,45 @@ class AdvisorMainWindow(QMainWindow):
         wm = (tel or {}).get("wingman") or {}
         nn = btc.get("nn_ob") or {}
 
-        if tel and tel_age <= 30.0 and btc:
-            pb = str(l2.get("playbook", "—"))
-            conf = float(l2.get("confidence", 0.0) or 0.0) * 100.0
-            c_dir = int(l2.get("cmd_dir", 0) or 0)
-            blitz_d = int(l2.get("blitz_trend_dir", 0) or 0)
-            hyst_held = bool(l2.get("hysteresis_held", False))
-            dwell_s = int(round(float(l2.get("dwell_sec", 0.0) or 0.0)))
-            lock_badge = f" 🔒{dwell_s}s" if hyst_held else (f" {dwell_s}s" if dwell_s > 0 else "")
-            exec_st = str(l4.get("exec_status", "") or "").strip()
-            exec_tail = f" | {exec_st}" if exec_st else ""
-            d_col = "#2ecc71" if c_dir > 0 else ("#ff6b6b" if c_dir < 0 else "#facc15")
-            bt_s = "🚀BLITZ" if blitz_d != 0 else "🧭STD"
+        snap = extract_commander_snapshot(tel, now_ts=now_ts)
+        if snap["state"] == "active":
+            pb = snap["pb"]
+            pb_col = snap["pb_col"]
+            dir_pill = snap["dir_pill"]
+            conf = snap["conf"]
+            blitz_d = snap["blitz_d"]
+            bt_s = snap["blitz_tag"]
+            lock_badge = snap["lock_tag"]
+            exec_hum = snap["exec_plain"]
+            _e_col = snap["exec_col"]
+            exec_tail = f" | {snap['exec_html']}" if exec_hum else ""
             self.lbl_btc_cmd_status.setText(
-                f"🎖️ <b>62d PARANCSNOK:</b> <b style='color:{d_col};'>{pb}</b> ({conf:.0f}% {bt_s}{lock_badge}) | "
-                f"Módozat: <b>{wm.get('state', btc.get('mode', '—'))}</b>"
+                f"<b style='color:{snap['mode_col']};'>{snap['mode_label']}</b> | "
+                f"<b style='color:{pb_col};'>{pb}</b> {dir_pill} ({conf:.0f}% {bt_s}{lock_badge}) | "
+                f"{snap['hmm_truth']['html_badge']}"
             )
             self.lbl_btc_cmd_meta.setText(
-                f"MCTS:{l3.get('arm', '—')} | DEFCON:{l3.get('defcon', 1)} | "
-                f"SL-Pajzs:{int(l4.get('be_protected_n', 0) or 0)} | "
-                f"Pilóta/Bot:{int(wm.get('pilot_n', 0) or 0)}/{int(wm.get('wing_n', 0) or 0)}{exec_tail}"
+                f"MCTS:<b>{snap['mcts_arm']}</b> | DEFCON:<b>{snap['defcon_v']}</b> | "
+                f"SL-Pajzs:<b>{snap['be_n']}</b> | "
+                f"Pilóta/Bot:<b>{int(wm.get('pilot_n', 0) or 0)}/{int(wm.get('wing_n', 0) or 0)}</b>{exec_tail}"
             )
             if hasattr(self, "lbl_cp_analysis"):
                 r_dir_v = int(l2.get("raid_dir", 0) or 0)
                 r_lbl = "LONG▲" if r_dir_v > 0 else ("SHORT▼" if r_dir_v < 0 else "NINCS")
                 b_lbl = "LONG▲" if blitz_d > 0 else ("SHORT▼" if blitz_d < 0 else "NINCS")
-                be_n = int(l4.get("be_protected_n", 0) or 0)
+                be_n = snap["be_n"]
                 tgt_u = float(l2.get("target_units", 0.0) or 0.0)
                 trp_s = int(l3.get("same_traps_n", 0) or 0)
                 trp_c = int(l3.get("ctr_traps_n", 0) or 0)
                 cvar_v = float(l3.get("cvar95", 0.0) or 0.0)
                 doc = btc.get("doctrine") or {}
                 stale_s = int(round(float(doc.get("stalemate_sec", 0.0) or 0.0)))
-                rsn_list = [str(x) for x in (l2.get("reasons") or [])[:2]]
+                rsn_list = snap["rsns"]
                 rsn_txt = ", ".join(rsn_list) if rsn_list else "alap rezsim"
+                l1_d = btc.get("l1") or {}
+                smc_b_cp = snap["smc_b"]
+                tcn_d_cp = (tel or {}).get("tra_tcn") or {}
+                tcn_cp_s = f"{tcn_d_cp.get('consensus', '—')}({float(tcn_d_cp.get('p_long', 0) or 0):.0f}/{float(tcn_d_cp.get('p_short', 0) or 0):.0f}%)" if tcn_d_cp else "—"
                 dec_s = l4.get("deception") or {}
                 dec_act = max(float(dec_s.get("active_buy_hold_s", 0.0) or 0.0), float(dec_s.get("active_sell_hold_s", 0.0) or 0.0))
                 dec_note = f" | ⏳Csapda:{int(round(dec_act))}s" if dec_act > 0 else ""
@@ -2911,10 +3009,26 @@ class AdvisorMainWindow(QMainWindow):
                     nn_line = f"1p:<b>{e60_n:+.2f}</b> 3p:<b>{e180_n:+.2f}</b> 5p:<b>{e300_n:+.2f}</b> | Forduló:{rev_note}"
                 else:
                     nn_line = "Mély-L2 TCN bemelegítés alatt"
+                ob_lbl = "30d Mély-L2 TCN" if snap["ob_used_in_decision"] else "30d Mély-L2 TCN [INFO-ONLY]"
                 self.lbl_cp_analysis.setText(
-                    f"• <b>Rajtaütés:</b> {exec_st or 'Készenlét'} | Raid:<b>{r_lbl}</b> Blitz:<b>{b_lbl}</b> | Cél:<b>{tgt_u:.1f}</b> BE-SL:<b>{be_n}</b> (Trap {trp_s}/{trp_c})<br>"
-                    f"• <b>Okok & Kockázat:</b> {rsn_txt} | CVaR95:<b>{cvar_v:+.2f}$</b> | Állás:<b>{stale_s}s</b>{dec_note}<br>"
-                    f"• <b>30d Mély-L2 TCN:</b> {nn_line}"
+                    f"• <b>Aktív bemenet:</b> SMC:<b>{smc_b_cp}</b> | TRA-TCN:<b>{tcn_cp_s}</b> | "
+                    f"Comp:<b>{snap['comp_v']:+.2f}</b> Align:<b>{snap['align_v']:.2f}</b> | "
+                    f"ATR:<b>${snap['atr_v']:.0f}</b> Spr:<b>${snap['spr_v']:.1f}</b> | {snap['hmm_truth']['html_badge']}<br>"
+                    f"• <b>Rajtaütés:</b> <span style='color:{_e_col};'>{exec_hum or 'Készenlét'}</span> | Raid:<b>{r_lbl}</b> Blitz:<b>{b_lbl}</b> | Cél:<b>{tgt_u:.1f}</b> BE-SL:<b>{be_n}</b> (Trap {trp_s}/{trp_c})<br>"
+                    f"• <b>Fa-okok & Kockázat:</b> {rsn_txt} | CVaR95:<b>{cvar_v:+.2f}$</b> | Állás:<b>{stale_s}s</b>{dec_note}<br>"
+                    f"• <b>{ob_lbl}:</b> {nn_line}"
+                )
+        elif snap["state"] == "stopped":
+            self.lbl_btc_cmd_status.setText(
+                f"<b style='color:{snap['mode_col']};'>{snap['mode_label']}</b> | {snap['hmm_truth']['html_badge']}"
+            )
+            self.lbl_btc_cmd_meta.setText(
+                f"Parancsnok szünetel (kereskedés kikapcsolva) | SMC:<b>{snap['smc_b']}</b> | {snap['mtf_txt']}"
+            )
+            if hasattr(self, "lbl_cp_analysis"):
+                self.lbl_cp_analysis.setText(
+                    f"• <b>Állapot:</b> Kereskedés leállítva (STOP / FIGYELÉS).<br>"
+                    f"• <b>Élő bemenet:</b> SMC:<b>{snap['smc_b']}</b> | {snap['tcn_txt']}{snap['mtf_txt']}"
                 )
         else:
             age_lbl = f"régi ({int(tel_age)}s)" if tel else "nincs aktív trader JSON"
@@ -2964,6 +3078,8 @@ class AdvisorMainWindow(QMainWindow):
         # Mindig a friss sig_live-ból vesszük a dom_ladder-t (mivel telemetry.json nem tartalmazza a 10 sávos létrát)
         ladder = (sig_live.get("dom_ladder") if (sig_live_fresh and isinstance(sig_live, dict)) else None) or sig.get("dom_ladder")
 
+        # Magyarázó DOM string a felső Commander HUD fejléc sávba
+        _dom_top_txt = "DOM:<span style='color:#94a3b8;'>—</span>"
         if sig and float(sig.get("futures_mid", 0.0) or 0.0) > 100.0:
             o0 = float(sig.get("obi_0_25", 0.0) or 0.0)
             o25 = float(sig.get("obi_25_150", 0.0) or 0.0)
@@ -3111,6 +3227,23 @@ class AdvisorMainWindow(QMainWindow):
             self.lbl_dom_metrics.setText(
                 f"OBI(0-25/150-500):<b>{o0:+.2f}/{o150:+.2f}</b> | BTC500:<b>{imb500:+.2f}</b> | Spoof:<b>{spf:+.2f}</b> | Abs:<b>{abss:+.2f}</b>"
             )
+            _trap_flg_top = "⚠️CSAPDA!" if (abs(o0 - o150) >= 0.35 or abs(spf) >= 0.35 or abs(abss) >= 0.35) else "✅TISZTA"
+            _wall_top = ""
+            if ref_mid_w > 100.0 and (wb_u > 0.0 or wa_u > 0.0):
+                _bpx_t = int(round(ref_mid_w - wb_d))
+                _apx_t = int(round(ref_mid_w + wa_d))
+                _wall_top = (
+                    f" <span style='color:#4ade80;'>🟢BID:{_bpx_t}(${wb_u/1e6:.1f}M)</span>"
+                    f" <span style='color:#f87171;'>🔴ASK:{_apx_t}(${wa_u/1e6:.1f}M)</span>"
+                )
+            _dec_top = ""
+            if ui_pull_rem > 0.0:
+                _dec_top = f" <b style='color:#f472b6;'>⏳KIVÁR:{int(round(ui_pull_rem))}s</b>"
+            elif flk_cnt >= 2:
+                _dec_top = f" <b style='color:#fbbf24;'>🎭VILLOG:{flk_cnt}×/5p</b>"
+            _dom_top_txt = (
+                f"DOM(0-25/150-500):<b>{o0:+.2f}/{o150:+.2f}</b> BTC500:<b>{imb500:+.2f}</b> {_trap_flg_top}{_wall_top}{_dec_top}"
+            )
             if hasattr(self, "lbl_ob_analysis"):
                 b_dev = float(sig.get("basis_dev_usd", 0.0) or 0.0)
                 div_val = o0 - o150
@@ -3150,6 +3283,10 @@ class AdvisorMainWindow(QMainWindow):
             self.lbl_dom_metrics.setText("OBI(0-25/150-500): — | BTC500: — | Spoof: — | Abs: —")
             self.lbl_dom_trap_badge.setText("⚪ NINCS ÉLŐ DOM")
             self.lbl_dom_trap_badge.setStyleSheet("background-color: #232629; color: #94a3b8; border: 1px solid #4d545b; padding: 1px 6px; border-radius: 3px; font-weight: bold; font-size: 10px;")
+        if hasattr(self, "lbl_top_cmd_hud"):
+            self.lbl_top_cmd_hud.setText(
+                format_commander_hud_html(tel, now_ts=now_ts, dom_override_html=_dom_top_txt)
+            )
         self._update_tcn_dom_sync_label()
 
     def closeEvent(self, event):

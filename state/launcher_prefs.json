@@ -1,4 +1,6 @@
 {
   "hmm_mode": "background",
-  "indicator_mode": "background"
+  "indicator_mode": "background",
+  "v9_guerrilla_mode": "off",
+  "wingman_academy_mode": "demo_wingman"
 }

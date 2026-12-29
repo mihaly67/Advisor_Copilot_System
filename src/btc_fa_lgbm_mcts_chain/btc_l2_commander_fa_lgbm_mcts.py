@@ -1097,6 +1097,11 @@ class BtcFaLgbmCommander:
 
         # Szárnysegéd irány-prioritás + SIGINT / anti-tétlenség irány-kiválasztás
         cmd_dir = intel.pilot_dir if (intel.wingman_mode and intel.pilot_dir != 0) else intel.signal_dir
+        if pb_id == 4 and cmd_dir == 0 and n_open > 0 and (not intel.hmm_shock_against):
+            _dom_d = 1 if intel.buy_lots > intel.sell_lots + 1e-6 else (-1 if intel.sell_lots > intel.buy_lots + 1e-6 else 0)
+            _dom_pl = intel.buy_pl if _dom_d == 1 else (intel.sell_pl if _dom_d == -1 else 0.0)
+            if _dom_d != 0 and _dom_pl > 0.0 and (blitz_trend_dir == 0 or blitz_trend_dir == _dom_d):
+                cmd_dir = _dom_d
         if cmd_dir == 0 and pb_id in (1, 2, 3) and not (v6_active and smc_tcn_conflict and n_open == 0):
             mtf_d = float(intel.vec34[11])
             box_p = float(intel.vec34[0])

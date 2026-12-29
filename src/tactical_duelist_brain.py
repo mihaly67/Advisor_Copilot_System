@@ -184,8 +184,8 @@ class TacticalDuelistBrain:
         return os.path.join(STATE_DIR, f"tactical_duelist_v2_replay_{self.symbol}_{tag}.npz")
 
     def _load_weights(self):
-        # 1. V2 Két-Rezsimű (XAUUSD) modellek betöltése ha léteznek
-        if (not self.is_btc) and (not self.is_eur) and os.path.exists(BOX_V2_PATH) and os.path.exists(RALLY_V2_PATH):
+        # 1. V2 Két-Rezsimű (XAUUSD + BTCUSD, px_scale-normalizált) modellek betöltése ha léteznek
+        if (not self.is_eur) and os.path.exists(BOX_V2_PATH) and os.path.exists(RALLY_V2_PATH):
             try:
                 for reg_id, base_p in ((0, BOX_V2_PATH), (1, RALLY_V2_PATH)):
                     ckpt = torch.load(base_p, map_location="cpu", weights_only=False)
@@ -560,6 +560,16 @@ class TacticalDuelistBrain:
 
         # ── V2 KÉT-REZSIMŰ (BOX_SCALP + RALLY_SURF) ÚTVONAL ──
         if self.v2_active:
+            pnl_unit = 0.30 if self.is_btc else 1.0
+            tot_pl_v2 = tot_pl_norm / pnl_unit
+            buy_pl_v2 = buy_pl_norm / pnl_unit
+            sell_pl_v2 = sell_pl_norm / pnl_unit
+            worst_loss_v2 = worst_loss_norm / pnl_unit
+            best_pk_v2 = best_pk_norm / pnl_unit
+            d_tot_pl_v2 = d_tot_pl / pnl_unit
+            max_legs_box = 3 if self.is_btc else 6
+            max_legs_rally = 4 if self.is_btc else 10
+
             outside_box = min(2.0, max(0.0, max(cur_mid - ch_hi, ch_lo - cur_mid) / max(0.5 * self.px_scale, atr_m1)))
             zone_imb = max(-1.0, min(1.0, float(smc_ctx.get("zone_imb", 0.0)) if smc_ctx else 0.0))
             sweep_dir = max(-1.0, min(1.0, float(smc_ctx.get("sweep_dir", 0.0)) if smc_ctx else 0.0))
@@ -593,9 +603,9 @@ class TacticalDuelistBrain:
             obs30[23] = float(n_b) / 4.0
             obs30[24] = float(n_s) / 4.0
             obs30[25] = float(n_b - n_s) / 4.0
-            obs30[26] = math.tanh(tot_pl_norm / 5.0)
-            obs30[27] = math.tanh(worst_loss_norm / 5.0)
-            obs30[28] = math.tanh(best_pk_norm / 5.0)
+            obs30[26] = math.tanh(tot_pl_v2 / 5.0)
+            obs30[27] = math.tanh(worst_loss_v2 / 5.0)
+            obs30[28] = math.tanh(best_pk_v2 / 5.0)
             obs30[29] = float(pend_active * pend_side)
 
             # Auditált kauzális rezsim-váltó (`enter_thr=0.34, exit_thr=0.20, min_hold=180s`)
@@ -655,7 +665,7 @@ class TacticalDuelistBrain:
             min_grid_step = (max(0.95, min(1.80, 0.55 * atr_n)) if all_aligned else max(1.10, min(2.40, 0.70 * atr_n))) * self.px_scale
             same_prices = same_buy_prices if sig_dir > 0 else (same_sell_prices if sig_dir < 0 else [])
             same_near = any(abs(cur_mid - px0) < min_grid_step for px0 in same_prices)
-            against_wave = (sig_dir < 0 and n_b >= 2 and buy_pl_norm > -1.0) or (sig_dir > 0 and n_s >= 2 and sell_pl_norm > -1.0)
+            against_wave = (sig_dir < 0 and n_b >= 2 and buy_pl_v2 > -1.0) or (sig_dir > 0 and n_s >= 2 and sell_pl_v2 > -1.0)
 
             strong_mtf_with = bool(worst_side != 0 and (worst_side * mtf_val >= 0.48))
             with_tr_w = bool(
@@ -666,18 +676,18 @@ class TacticalDuelistBrain:
                 )
                 and (r_15s * worst_side >= -1.80)
             )
-            stale_bag = (worst_age >= 300.0) and (worst_loss_norm <= -3.20) and (not with_tr_w)
+            stale_bag = (worst_age >= 300.0) and (worst_loss_v2 <= -3.20) and (not with_tr_w)
             cut_lim = -6.20 if with_tr_w else -3.60
-            age_ok = (worst_age >= 45.0) or (worst_loss_norm <= -7.50)
-            is_healing = (d_tot_pl > 0.08) or (d_tot_pl > 0.03 and worst_side != 0 and (r_15s * worst_side > 0.05))
+            age_ok = (worst_age >= 45.0) or (worst_loss_v2 <= -7.50)
+            is_healing = (d_tot_pl_v2 > 0.08) or (d_tot_pl_v2 > 0.03 and worst_side != 0 and (r_15s * worst_side > 0.05))
             atr_scale = min(1.25, max(1.0, atr_n / 1.2))
             spike_signed = (r_15s * sig_dir) if sig_dir != 0 else 0.0
             spike_opp_hard = (sig_dir != 0) and (spike_signed <= -0.90 * atr_scale)
             spike_chase_hard = (sig_dir != 0) and (spike_signed >= 1.50 * atr_scale)
 
-            if n_tot >= 10 or pend_active == 1 or against_wave or cd_steps > 0 or sig_dir == 0 or (spike_signed <= -1.50 * atr_scale):
+            if n_tot >= max_legs_rally or pend_active == 1 or against_wave or cd_steps > 0 or sig_dir == 0 or (spike_signed <= -1.50 * atr_scale):
                 mprobs[1] = 0.0
-            if n_tot >= 10 or against_wave or cd_steps > 0 or sig_dir == 0 or same_near or spike_opp_hard or spike_chase_hard:
+            if n_tot >= max_legs_rally or against_wave or cd_steps > 0 or sig_dir == 0 or same_near or spike_opp_hard or spike_chase_hard:
                 mprobs[2] = 0.0
             n_tr_now = n_b if sig_dir > 0 else (n_s if sig_dir < 0 else n_tot)
             box_edge_press_block = (
@@ -685,17 +695,18 @@ class TacticalDuelistBrain:
                 and (outside_box < 0.05)
                 and ((sig_dir == -1 and box_pos <= -0.82) or (sig_dir == 1 and box_pos >= 0.82))
             )
+            wave_cap = max_legs_rally if self.is_btc else 8
             wave_ok = (n_tot > 0) and (not box_edge_press_block) and (
-                (tot_pl_norm >= 1.00 and (reg_id == 1 or all_aligned))
-                or (tot_pl_norm <= -2.00 and all_aligned and spike_signed >= 0.35)
-                or (reg_id == 0 and tot_pl_norm >= 1.15 * max(1, n_tr_now) and n_tot < 8)
+                (tot_pl_v2 >= 1.00 and (reg_id == 1 or all_aligned))
+                or (tot_pl_v2 <= -2.00 and all_aligned and spike_signed >= 0.35)
+                or (reg_id == 0 and tot_pl_v2 >= 1.15 * max(1, n_tr_now) and n_tot < wave_cap)
             )
-            if (not wave_ok) or n_tot >= 10 or against_wave or cd_steps > 0 or sig_dir == 0 or same_near or spike_opp_hard or spike_chase_hard:
+            if (not wave_ok) or n_tot >= max_legs_rally or against_wave or cd_steps > 0 or sig_dir == 0 or same_near or spike_opp_hard or spike_chase_hard:
                 mprobs[3] = 0.0
-            if (not abandon_early_enabled) or (not age_ok) or worst_tk is None or is_healing or ((worst_loss_norm > cut_lim) and (not stale_bag)):
+            if (not abandon_early_enabled) or (not age_ok) or worst_tk is None or is_healing or ((worst_loss_v2 > cut_lim) and (not stale_bag)):
                 mprobs[4] = 0.0
             harv_min = 4.50 if all_aligned else (1.80 if reg_id == 0 else 3.20)
-            if (not auto_basket_close) or n_tot == 0 or tot_pl_norm < harv_min:
+            if (not auto_basket_close) or n_tot == 0 or tot_pl_v2 < harv_min:
                 mprobs[5] = 0.0
 
             s_mp = float(mprobs.sum())
@@ -707,13 +718,13 @@ class TacticalDuelistBrain:
             # Taktikai konfidencia küszöbös akcióválasztás (a Gymnasium OOS auditból + aktív trend-ráépítés!)
             act_id = 0
             enter_mass = float(mprobs[1] + mprobs[2])
-            if auto_basket_close and n_tot >= 1 and mprobs[5] >= 0.18 and tot_pl_norm >= harv_min and (not all_aligned):
+            if auto_basket_close and n_tot >= 1 and mprobs[5] >= 0.18 and tot_pl_v2 >= harv_min and (not all_aligned):
                 act_id = 5
-            elif abandon_early_enabled and worst_tk is not None and age_ok and (not is_healing) and ((worst_loss_norm <= cut_lim and mprobs[4] >= 0.12) or stale_bag or worst_loss_norm <= (-7.50 if with_tr_w else -4.80)):
+            elif abandon_early_enabled and worst_tk is not None and age_ok and (not is_healing) and ((worst_loss_v2 <= cut_lim and mprobs[4] >= 0.12) or stale_bag or worst_loss_v2 <= (-7.50 if with_tr_w else -4.80)):
                 act_id = 4
-            elif n_tot > 0 and wave_ok and (not same_near) and sig_dir != 0 and (mprobs[3] >= 0.14 or (all_aligned and n_tot < 8 and mprobs[3] >= 0.012 and cd_steps == 0)):
+            elif n_tot > 0 and wave_ok and (not same_near) and sig_dir != 0 and (mprobs[3] >= 0.14 or (all_aligned and n_tot < wave_cap and mprobs[3] >= 0.012 and cd_steps == 0)):
                 act_id = 3
-            elif sig_dir != 0 and cd_steps == 0 and n_tot < (6 if reg_id == 0 else 10) and (enter_mass >= 0.16 or (all_aligned and (not same_near))):
+            elif sig_dir != 0 and cd_steps == 0 and n_tot < (max_legs_box if reg_id == 0 else max_legs_rally) and (enter_mass >= 0.16 or (all_aligned and (not same_near))):
                 if mprobs[2] >= mprobs[1] * 0.85 and mprobs[2] > 0.0 and (not same_near):
                     act_id = 2
                 elif mprobs[1] > 0.0:
@@ -732,7 +743,7 @@ class TacticalDuelistBrain:
                 self.cooldown_until = now_ts + 18.0
 
             lp_act = float(math.log(max(1e-8, float(mprobs[act_id]))))
-            step_tup = (obs30.astype(np.float32), int(act_id), lp_act, float(val), float(tot_pl_norm), float(now_ts))
+            step_tup = (obs30.astype(np.float32), int(act_id), lp_act, float(val), float(tot_pl_v2), float(now_ts))
             self._last_step_tuple = step_tup
             if n_tot > 0 or act_id in (1, 2, 3, 4, 5):
                 if len(self.current_ep) < 600:
@@ -750,7 +761,7 @@ class TacticalDuelistBrain:
                 "rally_score": round(float(rally_score), 3),
                 "r_15s": round(float(r_15s), 3),
                 "r_1m": round(float(r_1m), 3),
-                "in_bunker": bool(n_tot >= 2 and tot_pl_norm <= -2.20),
+                "in_bunker": bool(n_tot >= 2 and tot_pl_v2 <= -2.20),
                 "breakout": bool(outside_box > 0.2 or rally_score >= 0.34),
                 "all_aligned": bool(all_aligned),
                 "ch_lo": round(float(ch_lo), 4),

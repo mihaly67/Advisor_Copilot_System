@@ -1113,7 +1113,7 @@ class HTFChartOverlay:
             )
 
         hud_html = f"""
-        (function() {{
+        ;(function() {{
             var hud = document.getElementById('htf-in-chart-hud');
             if (!hud) {{
                 hud = document.createElement('div');

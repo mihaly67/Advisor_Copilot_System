@@ -31,6 +31,7 @@ class CopilotConfig:
     use_btc_model: bool = False         # True = Legújabb BTC Twin modell stack (btc_asbait_gym_ppo_twin + online_rl BTC + meta_nn_btcusd_6hmm)
     btc_fa_lgbm_mcts_enabled: bool = True  # True = BTCUSD kizárólagos Fa-LGBM Parancsnok + BTC Taktikai MCTS lánc
     btc_wingman_autonomous: bool = True    # True = Szárnysegéd 0 kézi pozíciónál is önálló parancsnoki döntéseket hoz BTC-n
+    sl_duelist_mode: bool = False          # True = Elszigetelt SL Duelist (Kentaur) segéd mód (0 kézinél nem nyit, külön .jsonl/.pkl)
     meta_engine: str = "meta_nn_hmm"    # Gyors Meta-NN+HMM (Qwen LLM eltávolítva)
 
     # Belépési mód kapcsoló
@@ -116,7 +117,7 @@ def write_config_ack(cfg: CopilotConfig, pid: int, ack_path: str = ACK_PATH, sym
         f"{symbol + ' | ' if symbol else ''}"
         f"{'AKTÍV' if cfg.trading_enabled else 'STOP'} | {cfg.nn_profile.upper()} | "
         f"KZ={cfg.killzone_only} | SL={cfg.sl_enabled} | RL={cfg.rl_enabled} | Duel={cfg.duelist_enabled} | Wing={'ON' if cfg.wingman_mode else 'OFF'} | "
-        f"LGB_MCTS={'ON' if cfg.btc_fa_lgbm_mcts_enabled else 'OFF'} | AutoCmd={'ON' if cfg.btc_wingman_autonomous else 'OFF'} | "
+        f"LGB_MCTS={'ON' if cfg.btc_fa_lgbm_mcts_enabled else 'OFF'} | AutoCmd={'ON' if cfg.btc_wingman_autonomous else 'OFF'} | SLDuel={'ON' if cfg.sl_duelist_mode else 'OFF'} | "
         f"BClose={'ON' if cfg.auto_basket_close else 'OFF'} | Cut={'ON' if cfg.abandon_early_enabled else 'OFF'} | "
         f"{cfg.entry_mode} | MaxPos={cfg.max_pos} | MaxPend={cfg.max_pend} | Lot={cfg.lot_min:.2f}-{cfg.lot_max:.2f} | "
         f"Basket=${cfg.basket_tp:.2f} | TP=${cfg.tp_per_001:.2f} | SL=${cfg.sl_per_001:.2f} | Spd={cfg.speed_mult:.2f}x | "

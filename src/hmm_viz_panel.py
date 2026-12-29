@@ -222,10 +222,6 @@ class HMMVizPanel(QMainWindow):
                 return
             # A legutolsó 200 M1 barra szűkítünk az azonnali villámgyors induláshoz
             bars_df = bars_df.iloc[-200:]
-            from models.rabiner_causal_hmm import compute_hmm_features
-            hmm_feats = compute_hmm_features(bars_df)
-            if hmm_feats is None or len(hmm_feats) < 30:
-                return
             inst = os.environ.get("INSTRUMENT")
             if not inst:
                 try:
@@ -234,7 +230,20 @@ class HMMVizPanel(QMainWindow):
                 except Exception:
                     inst = "US500"
             det = HMMAnomalyDetector(instrument=inst)
-            window = getattr(det, 'window', 30)
+            import hmm_viz_widgets as _hw
+            _hw.configure_states(det.state_order, det.state_names)
+            for w_name in ('posterior_widget', 'timeline_widget', 'sankey_widget'):
+                if hasattr(self, w_name) and hasattr(getattr(self, w_name), 'sync_state_config'):
+                    getattr(self, w_name).sync_state_config()
+            if getattr(det, 'is_v21', False):
+                hmm_feats = bars_df
+                window = getattr(det, 'window', 30)
+            else:
+                from models.rabiner_causal_hmm import compute_hmm_features
+                hmm_feats = compute_hmm_features(bars_df)
+                if hmm_feats is None or len(hmm_feats) < 30:
+                    return
+                window = getattr(det, 'window', 30)
             start_idx = max(window, len(hmm_feats) - 100)
             print(f"[HMM Viz] Előzmények számítása és betöltése ({len(hmm_feats) - start_idx} bar)...", flush=True)
             for i in range(start_idx, len(hmm_feats) + 1):
@@ -1412,11 +1421,13 @@ Tab 5: Paraméterek (real-time grafikonok + adaptív küszöbök) | Kisokos | 20
         # konstansokat, hogy a _viterbi_to_rang() és widgetek a HELYES mapping-et használják.
         so = data.get('hmm_state_order')
         sn = data.get('hmm_state_names')
-        if so and sn and len(so) >= 6 and len(sn) >= 6:
+        if so and sn and len(so) >= 2 and len(sn) == len(so):
             import hmm_viz_widgets as _hw
-            if list(_hw.STATE_ORDER) != list(so):
-                _hw.STATE_ORDER = list(so)
-                _hw.STATE_NAMES = list(sn)
+            if list(_hw.STATE_ORDER) != list(so) or list(_hw.STATE_NAMES) != list(sn):
+                _hw.configure_states(so, sn)
+                for w_name in ('posterior_widget', 'timeline_widget', 'sankey_widget'):
+                    if hasattr(self, w_name) and hasattr(getattr(self, w_name), 'sync_state_config'):
+                        getattr(self, w_name).sync_state_config()
 
         # State label frissítése (emoji + szín a szint alapján)
         state_name = data.get('hmm_state_name', '---')

@@ -33,7 +33,7 @@ OB_SEQ_DIM = 30
 OB_SEQ_LEN = 60
 
 DEFAULT_SIGINT_JSONL = "/data/LGBM_copilot/logs/btc_nsa_sigint_leadlag_fa_lgbm_mcts.jsonl"
-DEFAULT_VPS_DEEP_JSONL = "/data/LGBM_copilot/data/vps_btc_deep_l2_20261215.jsonl"
+DEFAULT_VPS_DEEP_JSONL = "/data/LGBM_copilot/data/vps_btc_nsa_sigint_leadlag_fa_lgbm_mcts_20261221.jsonl"
 DEFAULT_OB_MODEL_PT = "/data/LGBM_copilot/models/btc_ob_seq_net.pt"
 DEFAULT_OB_REPORT_JSON = "/data/LGBM_copilot/state/btc_ob_seq_net_report.json"
 

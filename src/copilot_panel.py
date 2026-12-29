@@ -13,9 +13,21 @@ PyQt6 Breeze Dark Copilot Vezérlő Panel (BTCUSD RL + SL Copilot):
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
+
+V9_PREFS_PATH = "/data/LGBM_copilot/state/launcher_prefs.json"
+V9_STATUS_PATH = "/data/LGBM_copilot/state/v9_guerrilla_status.json"
+V9_RUNNER_PATH = "/data/LGBM_copilot/src/btc_v9_guerrilla/live_runner.py"
+V9_PID_PATH = "/tmp/v9_guerrilla_BTCUSD.pid"
+V9_LOG_PATH = "/tmp/v9_guerrilla_BTCUSD.log"
+
+WM_ACAD_STATUS_PATH = "/data/LGBM_copilot/state/wingman_academy_status.json"
+WM_ACAD_RUNNER_PATH = "/data/LGBM_copilot/src/wingman_academy/wingman_live_runner.py"
+WM_ACAD_PID_PATH = "/tmp/wingman_academy_BTCUSD.pid"
+WM_ACAD_LOG_PATH = "/tmp/wingman_academy_BTCUSD.log"
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
@@ -43,6 +55,12 @@ from copilot_config import (
     read_config_ack,
     save_copilot_config,
 )
+from commander_hud_formatter import (
+    PLAYBOOK_ROLE_COLORS,
+    extract_commander_snapshot,
+    format_commander_hud_html,
+    resolve_btc_hmm_truth,
+)
 
 DARK_QSS = """
 QMainWindow, QWidget { background-color: #1b1e23; color: #eff0f1; font-family: 'Segoe UI', sans-serif; font-size: 11px; }
@@ -66,7 +84,7 @@ class CopilotControlPanel(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("🎛️ BTCUSD Parancsnok & Copilot Vezérlő Panel (62d Fa-LGBM + 30d Mély-L2 TCN + MCTS)")
-        self.setFixedSize(640, 760)
+        self.setFixedSize(640, 788)
         self.cfg = load_copilot_config()
         # Alapértelmezetten STOP módban induljon, kivéve ha --preserve-state / COPILOT_PRESERVE_STATE=1 aktív
         preserve = ("--preserve-state" in sys.argv) or (os.environ.get("COPILOT_PRESERVE_STATE", "0") == "1")
@@ -75,9 +93,14 @@ class CopilotControlPanel(QMainWindow):
             save_copilot_config(self.cfg)
         self._cfg_mtime = get_config_mtime()
         self.active_symbol = self._detect_active_instrument()[0]
+        self.v9_mode = self._load_v9_mode()
+        self.wm_acad_mode = self._load_wm_acad_mode()
+        self.wm_shield_mode = self._load_wm_shield_mode()
         self._build_ui()
         self._sync_from_cfg()
         self._update_instrument_banner()
+        self._refresh_v9_stats(self.active_symbol)
+        self._refresh_wm_acad_stats(self.active_symbol)
 
         self.status_timer = QTimer(self)
         self.status_timer.timeout.connect(self._refresh_status)
@@ -197,6 +220,143 @@ class CopilotControlPanel(QMainWindow):
         self.btn_manual_close.clicked.connect(self._on_manual_close_clicked)
         h_ovr.addWidget(self.btn_manual_close, 2)
         lay.addLayout(h_ovr)
+
+        # 0c. ELSZIGETELT SL DUELIST (KENTAUR) KÍSÉRLETI KAPCSOLÓ + ÉLŐ STATISZTIKA
+        h_kentaur = QHBoxLayout()
+        h_kentaur.setSpacing(4)
+        self.btn_sl_duelist = QPushButton("🤺 SL Duelist (Kentaur): KI")
+        self.btn_sl_duelist.setCheckable(True)
+        self.btn_sl_duelist.setFixedHeight(24)
+        self.btn_sl_duelist.setToolTip(
+            "Elszigetelt Kentaur (Ember + MCTS Segéd) kísérlet!\n"
+            "• 0 kézi pozíciónál NEM nyit önállóan.\n"
+            "• Kézi pozíciód mellé csak támogatást + 1:1 hátvéd-pajzsot ad (a kézi jegy szent).\n"
+            "• Külön naplóba írja a DD-büntetett csatákat (PnL - 0.5×MaxDD): sl_duelist_kentaur_<SYM>.jsonl.\n"
+            "• Az autonóm V7B modell és tapasztalati fájl 100%-ban érintetlen marad!"
+        )
+        self.btn_sl_duelist.clicked.connect(self._on_sl_duelist_toggled)
+        h_kentaur.addWidget(self.btn_sl_duelist, 3)
+
+        self.lbl_kentaur_stats = QLabel("📊 Kentaur: 0 csata | Net: $0.00 | RiskAdj: +0.00")
+        self.lbl_kentaur_stats.setStyleSheet(
+            "background-color: #141720; color: #cbd5e1; border: 1px solid #475569; "
+            "border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold;"
+        )
+        self.lbl_kentaur_stats.setFixedHeight(24)
+        h_kentaur.addWidget(self.lbl_kentaur_stats, 4)
+        lay.addLayout(h_kentaur)
+
+        # 0d. v9 GERILLA 5m (BTCUSD) — 3 KÖZVETLEN GOMB (KI / PAPÍR / DEMO) + ÉLŐ STÁTUSZ
+        h_v9 = QHBoxLayout()
+        h_v9.setSpacing(3)
+        self.btn_v9_off = QPushButton("⚪ KI")
+        self.btn_v9_off.setFixedHeight(24)
+        self.btn_v9_off.setToolTip("v9 Gerilla 5m leállítása (alapértelmezett)")
+        self.btn_v9_off.clicked.connect(lambda: self._set_v9_mode("off"))
+
+        self.btn_v9_shadow = QPushButton("👁️ Papír")
+        self.btn_v9_shadow.setFixedHeight(24)
+        self.btn_v9_shadow.setToolTip("v9 Papír (Shadow): csak figyel és naplóz, 0 MT5 megbízás")
+        self.btn_v9_shadow.clicked.connect(lambda: self._set_v9_mode("shadow"))
+
+        self.btn_v9_demo = QPushButton("🧪 DEMO")
+        self.btn_v9_demo.setFixedHeight(24)
+        self.btn_v9_demo.setToolTip(
+            "v9 DEMO (0.01 BTC/láb, max 2 láb): valódi MT5 Demo kereskedés.\n"
+            "Automatikusan leállítja a régi smc_live_trader-t!\n"
+            "Kemény fékek: $12 spread-kapu, -$35 napi limit, 20p időstop."
+        )
+        self.btn_v9_demo.clicked.connect(lambda: self._set_v9_mode("demo"))
+        self.btn_v9_guerrilla = self.btn_v9_demo
+
+        h_v9.addWidget(self.btn_v9_off, 1)
+        h_v9.addWidget(self.btn_v9_shadow, 1)
+        h_v9.addWidget(self.btn_v9_demo, 1)
+
+        self.lbl_v9_stats = QLabel("⚔️ v9 5m: KI | Kattints: Papír / Demo")
+        self.lbl_v9_stats.setStyleSheet(
+            "background-color: #141720; color: #cbd5e1; border: 1px solid #475569; "
+            "border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold;"
+        )
+        self.lbl_v9_stats.setFixedHeight(24)
+        h_v9.addWidget(self.lbl_v9_stats, 4)
+        lay.addLayout(h_v9)
+
+        # 0e. WINGMAN ACADEMY 5m+2m/3m — 4 GOMB (KI / Papír / Demo Vizsga / Demo Wingman)
+        h_wm = QHBoxLayout()
+        h_wm.setSpacing(3)
+        self.btn_wm_off = QPushButton("⚪ KI")
+        self.btn_wm_off.setFixedHeight(24)
+        self.btn_wm_off.setToolTip("Wingman Academy leállítása (alapértelmezett)")
+        self.btn_wm_off.clicked.connect(lambda: self._set_wm_acad_mode("off"))
+
+        self.btn_wm_paper = QPushButton("👁️ Papír")
+        self.btn_wm_paper.setFixedHeight(24)
+        self.btn_wm_paper.setToolTip("Academy Papír: 0 MT5 megbízás, 5m+3m/2m iránytű és csapkodás-figyelés")
+        self.btn_wm_paper.clicked.connect(lambda: self._set_wm_acad_mode("paper"))
+
+        self.btn_wm_exam = QPushButton("🧪 Demo Vizsga")
+        self.btn_wm_exam.setFixedHeight(24)
+        self.btn_wm_exam.setToolTip(
+            "Academy Demo Vizsga (0.01 BTC): 0.25xATR 2p visszahúzás + C (-$70@2p).\n"
+            "A/B korai ráépítés CSAPKODÓ piacon AUTOMATIKUSAN TILTÓDVA!"
+        )
+        self.btn_wm_exam.clicked.connect(lambda: self._set_wm_acad_mode("demo_exam"))
+
+        self.btn_wm_wingman = QPushButton("🛡️ Demo Wingman")
+        self.btn_wm_wingman.setFixedHeight(24)
+        self.btn_wm_wingman.setToolTip(
+            "Academy Demo Wingman: 0 önálló első belépés, kézi pozíció SZENT!\n"
+            "Támogatás + C figyelmeztetés + csapkodás-védett A/B segédlet."
+        )
+        self.btn_wm_wingman.clicked.connect(lambda: self._set_wm_acad_mode("demo_wingman"))
+
+        for _b in (self.btn_wm_off, self.btn_wm_paper, self.btn_wm_exam, self.btn_wm_wingman):
+            h_wm.addWidget(_b, 1)
+
+        self.btn_wm_radar = QPushButton("📡 Radar")
+        self.btn_wm_radar.setFixedHeight(24)
+        self.btn_wm_radar.setToolTip(
+            "Új Wingman Academy Radar Panel megnyitása (HMM v2.1 + TCN v3 + kauzális SMC + L2 DOM, csak olvasás)."
+        )
+        self.btn_wm_radar.setStyleSheet(
+            "QPushButton { background-color: #163042; color: #7dd3fc; border: 1px solid #0284c7; "
+            "border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { background-color: #0369a1; color: #ffffff; }"
+        )
+        self.btn_wm_radar.clicked.connect(self._on_open_academy_radar)
+        h_wm.addWidget(self.btn_wm_radar, 1)
+
+        self.cmb_wm_shield = QComboBox()
+        self.cmb_wm_shield.setFixedHeight(24)
+        self.cmb_wm_shield.setToolTip(
+            "Hibrid Pajzs–Légzsák mód a kézi pozícióid védelmére:\n"
+            "• Hibrid: Pajzsból indul, csapkodásban Légzsákra tágul, +$0,75 felett Nyerő-Pajzsra zár.\n"
+            "• Pajzs: feszesebb védelem (40–82 pt).\n"
+            "• Légzsák: tágabb védelem (78–128 pt).\n"
+            "• Pajzs KI: nincs automatikus ellen-STOP pending."
+        )
+        self.cmb_wm_shield.addItem("🛡️🎈 Hibrid", "hybrid")
+        self.cmb_wm_shield.addItem("🛡️ Pajzs", "pajzs")
+        self.cmb_wm_shield.addItem("🎈 Légzsák", "legzsak")
+        self.cmb_wm_shield.addItem("⚪ Pajzs KI", "off")
+        _sh_idx = max(0, self.cmb_wm_shield.findData(getattr(self, "wm_shield_mode", "hybrid")))
+        self.cmb_wm_shield.setCurrentIndex(_sh_idx)
+        self.cmb_wm_shield.setStyleSheet(
+            "QComboBox { background-color: #1c2430; color: #e2e8f0; border: 1px solid #475569; "
+            "border-radius: 4px; font-size: 10px; font-weight: bold; padding-left: 4px; }"
+        )
+        self.cmb_wm_shield.currentIndexChanged.connect(self._on_wm_shield_changed)
+        h_wm.addWidget(self.cmb_wm_shield, 1)
+
+        self.lbl_wm_acad_stats = QLabel("🎓 Academy 5m+2/3m: KI | Válassz: Papír / Vizsga / Wingman")
+        self.lbl_wm_acad_stats.setStyleSheet(
+            "background-color: #141720; color: #cbd5e1; border: 1px solid #475569; "
+            "border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold;"
+        )
+        self.lbl_wm_acad_stats.setFixedHeight(24)
+        h_wm.addWidget(self.lbl_wm_acad_stats, 4)
+        lay.addLayout(h_wm)
 
         # 1 + 2. Modell, Idősáv, Meta & Belépési mód (egymás mellett, tömör elrendezés)
         h_top_cfg = QHBoxLayout()
@@ -367,7 +527,7 @@ class CopilotControlPanel(QMainWindow):
 
         self.mon_browser = QTextBrowser()
         self.mon_browser.setOpenExternalLinks(False)
-        self.mon_browser.setFixedHeight(140)
+        self.mon_browser.setFixedHeight(112)
         self.mon_browser.setStyleSheet(
             "QTextBrowser { background-color: #111419; color: #e2e8f0; border: 1px solid #2d3748; "
             "border-radius: 4px; padding: 4px; font-family: 'Segoe UI', sans-serif; font-size: 11px; }"
@@ -476,6 +636,9 @@ class CopilotControlPanel(QMainWindow):
             rdy = "✅" if (has_opt and has_shp) else "⚠️"
             badges.append(f"{live_dot} <b>{s}</b>{rdy}")
         self.lbl_mon_syms.setText(" | ".join(badges))
+        self._refresh_kentaur_stats(active_sym)
+        self._refresh_v9_stats(active_sym)
+        self._refresh_wm_acad_stats(active_sym)
 
         # Aktív instrumentum telemetria betöltése
         t_data = {}
@@ -658,9 +821,19 @@ class CopilotControlPanel(QMainWindow):
             if auto_sz
             else "AutoSz:—"
         )
+        btc_ch = t_data.get("btc_fa_lgbm_mcts", {}) or {}
+        is_btc_sym = (
+            ("BTC" in str(sym_t).upper())
+            or bool(btc_ch.get("enabled"))
+            or bool(t_data.get("btc_chain_enabled"))
+        )
+        hud_snap = extract_commander_snapshot(t_data) if is_btc_sym else None
         hmm_blk = t_data.get("hmm_block_new", False)
         hmm_rsn = t_data.get("hmm_block_reason", "")
-        hmm_s = f"<span style='color:#ff5252;'>BLOKK ({hmm_rsn})</span>" if hmm_blk else "<span style='color:#2ecc71;'>OK</span>"
+        if is_btc_sym:
+            hmm_s = resolve_btc_hmm_truth(t_data)["html_badge"]
+        else:
+            hmm_s = f"<span style='color:#ff5252;'>BLOKK ({hmm_rsn})</span>" if hmm_blk else "<span style='color:#2ecc71;'>OK</span>"
 
         opos = t_data.get("open_pos", 0)
         bc = t_data.get("buy_count", 0)
@@ -699,9 +872,8 @@ class CopilotControlPanel(QMainWindow):
         op = t_data.get("optuna_params", {})
         opt_txt = f"Cut:-${op.get('wrong_dir_cut_usd', 0.45)} | Hard:-${op.get('hard_max_loss_usd', 1.80)} | RTT×{op.get('rtt_vel_mult', 1.6)}"
 
-        btc_ch = t_data.get("btc_fa_lgbm_mcts", {}) or {}
         btc_ch_line = ""
-        if btc_ch.get("enabled"):
+        if btc_ch.get("enabled") and hud_snap is not None:
             _l1 = btc_ch.get("l1", {}) or {}
             _l2 = btc_ch.get("l2_commander", {}) or {}
             _l3 = btc_ch.get("l3_mcts", {}) or {}
@@ -720,9 +892,9 @@ class CopilotControlPanel(QMainWindow):
                     else "<span style='color:#94a3b8;'>—</span>"
                 )
             )
-            _b_mode = btc_ch.get("mode", "AUTONOMOUS_CMD")
-            _b_m_lbl = "🛡️ SZÁRNYSEGÉD" if _b_mode == "WINGMAN_SUPPORT" else ("🎖️ ÖNÁLLÓ PARANCSNOK" if _b_mode == "AUTONOMOUS_CMD" else "⏸️ KÉSZENLÉT")
+            _b_m_lbl = f"<span style='color:{hud_snap['mode_col']};'>{hud_snap['mode_label']}</span>"
             _b_pb = str(_l2.get("playbook", "—"))
+            _b_pb_col = PLAYBOOK_ROLE_COLORS.get(_b_pb, hud_snap["pb_col"])
             _b_cf = float(_l2.get("confidence", 0.0)) * 100.0
             _b_rsn = ", ".join(_l2.get("reasons", [])[:2])
             _b_l2ms = float(_l2.get("latency_ms", 0.0))
@@ -752,7 +924,7 @@ class CopilotControlPanel(QMainWindow):
             _net_col = "#2ecc71" if _d_net >= 0.0 else "#f59e0b"
             btc_ch_line = (
                 f"🌲⚔️ <b>BTC {_intel_dim}-dim Dual-Head ({_b_m_lbl}):</b> "
-                f"<b style='color:#2ecc71;'>{_b_pb}</b> ({_b_cf:.0f}%, {_b_l2ms:.2f}ms) | "
+                f"<b style='color:{_b_pb_col};'>{_b_pb}</b> ({_b_cf:.0f}%, {_b_l2ms:.2f}ms) | "
                 f"Trend:{_bt_badge} | SL-Pajzs:<b>{_be_n}</b> | "
                 f"MCTS:<b>{_b_arm}</b> [{_b_def}, CVaR95:${_b_cvar:+.2f}, {_b_l3ms:.2f}ms] | "
                 f"Egységek:<b>{_b_units}</b>"
@@ -770,10 +942,12 @@ class CopilotControlPanel(QMainWindow):
                 )
             )
 
-        if btc_ch.get("enabled"):
+        if is_btc_sym:
             _b_smp = int(btc_ch.get("samples", 0) or 0)
             _b_upd = int(btc_ch.get("live_updates", 0) or 0)
-            _b_src = str(btc_ch.get("source", "fa_lgbm"))
+            _b_src = str(btc_ch.get("source", "fa_lgbm" if btc_ch.get("enabled") else "stop_standby"))
+            _d_npend = int((btc_ch.get("doctrine") or {}).get("n_pends", len(t_data.get("live_pendings", []) or [])))
+            _bas_ok = bool((btc_ch.get("l2_commander") or {}).get("basis_stable", False))
             _bt = btc_ch.get("l4_bait", {}) or {}
             if _bt.get("active"):
                 _bt_s = (
@@ -787,6 +961,7 @@ class CopilotControlPanel(QMainWindow):
             _usc = btc_ch.get("us_command", {}) or {}
             _man = str((_usc.get("stockcom", {}) or {}).get("maneuver", "—"))
             _defc = int((_usc.get("ccmd", {}) or {}).get("defcon", 1) or 1)
+            _ob_tag_cp = hud_snap["ob_tag"] if hud_snap is not None else "[INFO-ONLY, döntésből ki]"
             _nn_ob = btc_ch.get("nn_ob", {}) or {}
             if _nn_ob.get("nn_fresh"):
                 _e180 = float(_nn_ob.get("nn_edge_180s", 0.0) or 0.0)
@@ -807,7 +982,7 @@ class CopilotControlPanel(QMainWindow):
                 _spf = float(_sig.get("spoof_pull_score", 0.0) or 0.0)
                 _abs_v = float(_sig.get("absorption_score", 0.0) or 0.0)
                 _sig_s = (
-                    f"🛰️ <b>Mély-L2 DOM ({int(_sig.get('exchanges_live',0))}/3):</b> "
+                    f"🛰️ <b>Mély-L2 DOM {_ob_tag_cp} ({int(_sig.get('exchanges_live',0))}/3):</b> "
                     f"1m:<b>{_f60:+.0f}$</b> | 5m:<b>{_f300:+.0f}$</b> | "
                     f"BázisΔ:<b>{_bdev:+.1f}$</b> ({_bstb_lbl}) | "
                     f"OBI(0-25/150-500):<b>{_o0:+.2f}/{_o150:+.2f}</b> | "
@@ -816,14 +991,21 @@ class CopilotControlPanel(QMainWindow):
                 )
             else:
                 _sig_s = (
-                    f"🛰️ <b>Mély-L2 DOM:</b> <span style='color:#94a3b8;'>várakozás</span> | "
+                    f"🛰️ <b>Mély-L2 DOM {_ob_tag_cp}:</b> <span style='color:#94a3b8;'>várakozás</span> | "
                     f"🇺🇸 <b>STOCKCOM:</b> <b style='color:#facc15;'>{_man}</b> (D{_defc})"
                 )
+            _unified_banner = (
+                "<div style='background-color:#0d1117; border:1px solid #1e3a5f; "
+                "border-radius:4px; padding:4px 6px; margin-bottom:4px; font-size:10.5px;'>"
+                f"{format_commander_hud_html(t_data)}"
+                "</div>"
+            )
             html = (
                 f"<div style='line-height:1.35;'>"
-                f"🧭 <b>[{sym_t}] {c_st}</b> | <b style='color:{d_col};'>{c_dir} ({c_prob}%)</b>{tgt_s}<br>"
+                + _unified_banner
+                + f"🧭 <b>[{sym_t}] {c_st}</b> | <b style='color:{d_col};'>{c_dir} ({c_prob}%)</b>{tgt_s}<br>"
                 + btc_ch_line
-                + f"📐 <b>Jelzés & Agy ({_b_src}):</b> {_nn_s} | "
+                + f"📐 <b>Jelzés & Agy ({_b_src}):</b> <span style='color:#94a3b8;'>{_ob_tag_cp}</span> {_nn_s} | "
                 f"SMC:<b>{smc_b}</b> | HMM:{hmm_s} | RTT:<b>{rtt:.0f}ms</b> | "
                 f"Fa-LGBM:<b>{_b_upd}</b> (Minta:<b>{_b_smp}</b>)<br>"
                 f"🛡️ <b>Poz({opos}/10 • Pend {_d_npend}/10):</b> B:{bc}(${bpl:+.2f}) / S:{sc}(${spl:+.2f}) | "
@@ -858,6 +1040,11 @@ class CopilotControlPanel(QMainWindow):
             self.btn_master.setText("▶️ AKTÍV — Kattints a LEÁLLÍTÁSHOZ")
             self.btn_master.setStyleSheet(
                 "background-color: #1e8449; color: #ffffff; border: 2px solid #2ecc71; font-size: 11px; font-weight: bold;"
+            )
+        elif getattr(self, "v9_mode", "off") == "demo":
+            self.btn_master.setText("⏸️ Régi Copilot: SZÜNETEL (🧪 v9 DEMO aktív)")
+            self.btn_master.setStyleSheet(
+                "background-color: #1f2d27; color: #86efac; border: 1px solid #22c55e; font-size: 11px; font-weight: bold;"
             )
         else:
             self.btn_master.setText("⏸️ STOP — Kattints az INDÍTÁSHOZ")
@@ -964,6 +1151,16 @@ class CopilotControlPanel(QMainWindow):
             self.btn_watch_only.setChecked(False)
             self._update_watch_only_style(False)
         if self.cfg.trading_enabled:
+            if getattr(self, "v9_mode", "off") == "demo" or self._is_v9_running_demo():
+                self._stop_v9_runner()
+                self.v9_mode = "off"
+                self._save_v9_mode("off")
+                self._refresh_v9_stats(self._detect_active_instrument()[0])
+            if getattr(self, "wm_acad_mode", "off") in ("demo_exam", "demo_wingman"):
+                self._stop_wm_acad_runner()
+                self.wm_acad_mode = "off"
+                self._save_wm_acad_mode("off")
+                self._refresh_wm_acad_stats(self._detect_active_instrument()[0])
             self.cfg.reload_seq = int(time.time() * 1000)
         self._update_master_style(self.cfg.trading_enabled)
         self._apply_and_save()
@@ -987,6 +1184,16 @@ class CopilotControlPanel(QMainWindow):
             self._update_watch_only_style(False)
         self.cfg.trading_enabled = True
         self.cfg.wake_seq = int(time.time() * 1000)
+        if getattr(self, "v9_mode", "off") == "demo" or self._is_v9_running_demo():
+            self._stop_v9_runner()
+            self.v9_mode = "off"
+            self._save_v9_mode("off")
+            self._refresh_v9_stats(self._detect_active_instrument()[0])
+        if getattr(self, "wm_acad_mode", "off") in ("demo_exam", "demo_wingman"):
+            self._stop_wm_acad_runner()
+            self.wm_acad_mode = "off"
+            self._save_wm_acad_mode("off")
+            self._refresh_wm_acad_stats(self._detect_active_instrument()[0])
         self._update_master_style(True)
         if not self._is_trader_running():
             subprocess.Popen(
@@ -1031,6 +1238,587 @@ class CopilotControlPanel(QMainWindow):
             self.btn_wingman.setStyleSheet(
                 "QPushButton { background-color: #7c2d12; color: #fde68a; border: 1px solid #f59e0b; border-radius: 4px; font-size: 11px; font-weight: bold; }"
             )
+        if hasattr(self, "btn_sl_duelist"):
+            kd_on = self.btn_sl_duelist.isChecked()
+            if kd_on:
+                self.btn_sl_duelist.setText("🤺 SL Duelist (Kentaur): BE")
+                self.btn_sl_duelist.setStyleSheet(
+                    "QPushButton { background-color: #6b21a8; color: #f5d0fe; border: 2px solid #c084fc; border-radius: 4px; font-size: 11px; font-weight: bold; }"
+                )
+            else:
+                self.btn_sl_duelist.setText("🤺 SL Duelist (Kentaur): KI")
+                self.btn_sl_duelist.setStyleSheet(
+                    "QPushButton { background-color: #24303c; color: #94a3b8; border: 1px solid #475569; border-radius: 4px; font-size: 11px; font-weight: bold; }"
+                    "QPushButton:hover { border-color: #c084fc; color: #f5d0fe; }"
+                )
+
+    def _on_sl_duelist_toggled(self):
+        self.cfg.sl_duelist_mode = self.btn_sl_duelist.isChecked()
+        self._update_human_override_styles()
+        self._apply_and_save()
+        self._update_instrument_banner()
+        self.lbl_status.setText(
+            "🤺 SL Duelist (Kentaur) BE — 0 kézinél vár, külön DD-büntetett napló, V7B érintetlen!"
+            if self.cfg.sl_duelist_mode
+            else "🎖️ SL Duelist (Kentaur) KI — Visszaállt az autonóm V7B / Szárnysegéd mód!"
+        )
+
+    def _refresh_kentaur_stats(self, sym: str):
+        if not hasattr(self, "lbl_kentaur_stats"):
+            return
+        k_path = f"/data/LGBM_copilot/state/sl_duelist_kentaur_{sym}.jsonl"
+        n_ep, net_pl, radj_sum, wins, lucky_pen = 0, 0.0, 0.0, 0, 0
+        if os.path.exists(k_path):
+            try:
+                with open(k_path, "r", encoding="utf-8") as f:
+                    for ln in f:
+                        ln = ln.strip()
+                        if not ln:
+                            continue
+                        row = json.loads(ln)
+                        n_ep += 1
+                        pl = float(row.get("realized_pnl_usd", 0.0) or 0.0)
+                        ra = float(row.get("risk_adj_score", 0.0) or 0.0)
+                        net_pl += pl
+                        radj_sum += ra
+                        if pl > 0.0:
+                            wins += 1
+                        if row.get("verdict") == "LUCKY_DD_PENALTY":
+                            lucky_pen += 1
+            except Exception:
+                pass
+        active = bool(getattr(self.cfg, "sl_duelist_mode", False))
+        col = "#c084fc" if active else "#cbd5e1"
+        bdr = "#c084fc" if active else "#475569"
+        bg = "#2e1065" if active else "#141720"
+        self.lbl_kentaur_stats.setStyleSheet(
+            f"background-color: {bg}; color: {col}; border: 1px solid {bdr}; "
+            "border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold;"
+        )
+        luck_s = f" | ⚠️DD:{lucky_pen}" if lucky_pen else ""
+        self.lbl_kentaur_stats.setText(
+            f"📊 Kentaur: {n_ep} csata ({wins}W) | Net: ${net_pl:+.2f} | RiskAdj: {radj_sum:+.2f}{luck_s}"
+        )
+
+    def _load_v9_mode(self) -> str:
+        try:
+            if os.path.exists(V9_PREFS_PATH):
+                with open(V9_PREFS_PATH, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                m = str(d.get("v9_guerrilla_mode", "off")).lower()
+                if m in ("off", "shadow", "demo"):
+                    return m
+        except Exception:
+            pass
+        return "off"
+
+    def _save_v9_mode(self, mode: str) -> None:
+        m = mode if mode in ("off", "shadow", "demo") else "off"
+        data = {}
+        try:
+            if os.path.exists(V9_PREFS_PATH):
+                with open(V9_PREFS_PATH, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    data = raw
+        except Exception:
+            data = {}
+        data["v9_guerrilla_mode"] = m
+        try:
+            os.makedirs(os.path.dirname(V9_PREFS_PATH), exist_ok=True)
+            tmp = f"{V9_PREFS_PATH}.tmp.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, V9_PREFS_PATH)
+        except Exception:
+            pass
+
+    def _get_v9_pid(self):
+        try:
+            if os.path.exists(V9_PID_PATH):
+                with open(V9_PID_PATH, "r", encoding="utf-8") as f:
+                    pid = int(f.read().strip())
+                if os.path.exists(f"/proc/{pid}"):
+                    return pid
+        except Exception:
+            pass
+        try:
+            out = subprocess.check_output(
+                ["pgrep", "-f", "btc_v9_guerrilla/live_runner.py"], text=True
+            ).strip()
+            for tok in out.splitlines():
+                if tok.strip().isdigit():
+                    return int(tok.strip())
+        except Exception:
+            pass
+        return None
+
+    def _read_v9_status(self) -> dict:
+        try:
+            if os.path.exists(V9_STATUS_PATH):
+                with open(V9_STATUS_PATH, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    return d
+        except Exception:
+            pass
+        return {}
+
+    def _is_v9_running_demo(self) -> bool:
+        pid = self._get_v9_pid()
+        if not pid:
+            return False
+        st = self._read_v9_status()
+        return str(st.get("mode", "")).lower() == "demo"
+
+    def _stop_v9_runner(self) -> None:
+        pid = self._get_v9_pid()
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+                time.sleep(0.4)
+                if os.path.exists(f"/proc/{pid}"):
+                    os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+        try:
+            subprocess.run(
+                ["pkill", "-f", "btc_v9_guerrilla/live_runner.py"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+        try:
+            if os.path.exists(V9_PID_PATH):
+                os.remove(V9_PID_PATH)
+        except Exception:
+            pass
+
+    def _stop_legacy_trader(self) -> None:
+        try:
+            subprocess.run(
+                ["pkill", "-f", "smc_live_trader.py"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+
+    def _start_v9_runner(self, mode: str):
+        env = os.environ.copy()
+        env["OMP_NUM_THREADS"] = "1"
+        env["OPENBLAS_NUM_THREADS"] = "1"
+        env["MKL_NUM_THREADS"] = "1"
+        env["CUDA_VISIBLE_DEVICES"] = "0"
+        env["TRA_TCN_DISABLED"] = "1"
+        env["PYTHONPATH"] = "/data/LGBM_copilot/src"
+        env["V9_GUERRILLA_MODE"] = mode
+        py_bin = "/home/Jules/jules_venv/bin/python"
+        if not os.path.exists(py_bin):
+            py_bin = sys.executable
+        # Régi status JSON törlése, hogy ne olvasson vissza elavult shadow/off állapotot!
+        try:
+            if os.path.exists(V9_STATUS_PATH):
+                os.remove(V9_STATUS_PATH)
+        except Exception:
+            pass
+        log_f = open(V9_LOG_PATH, "a", encoding="utf-8")
+        proc = subprocess.Popen(
+            [py_bin, "-u", V9_RUNNER_PATH, "--mode", mode, "--symbol", "BTCUSD"],
+            env=env,
+            stdout=log_f,
+            stderr=log_f,
+            start_new_session=True,
+        )
+        try:
+            log_f.close()
+        except Exception:
+            pass
+        try:
+            with open(V9_PID_PATH, "w", encoding="utf-8") as f:
+                f.write(str(proc.pid))
+        except Exception:
+            pass
+        return proc.pid
+
+    def _set_v9_mode(self, target_mode: str):
+        sym, _ = self._detect_active_instrument()
+        if target_mode != "off" and "BTC" not in str(sym).upper():
+            self.lbl_status.setText("⚔️ v9 Gerilla 5m csak BTCUSD-n indítható!")
+            return
+        if target_mode not in ("off", "shadow", "demo"):
+            target_mode = "off"
+
+        if target_mode == "off":
+            self._stop_v9_runner()
+            self.v9_mode = "off"
+            self._save_v9_mode("off")
+            self._update_master_style(self.cfg.trading_enabled)
+            self.lbl_status.setText("⚪ v9 Gerilla 5m LEÁLLÍTVA — alaprendszer aktív.")
+        elif target_mode == "shadow":
+            self._stop_v9_runner()
+            self.v9_mode = "shadow"
+            self._save_v9_mode("shadow")
+            pid = self._start_v9_runner("shadow")
+            self._update_master_style(self.cfg.trading_enabled)
+            self.lbl_status.setText(f"👁️ v9 Gerilla 5m PAPÍR mód elindítva (PID {pid}) — 0 MT5 megbízás, csak naplóz!")
+        else:
+            # Szigorú kölcsönös kizárás: régi Copilot STOP + smc_live_trader + Academy demo leállítása!
+            if getattr(self, "wm_acad_mode", "off") in ("demo_exam", "demo_wingman"):
+                self._stop_wm_acad_runner()
+                self.wm_acad_mode = "off"
+                self._save_wm_acad_mode("off")
+                self._refresh_wm_acad_stats(sym)
+            self.v9_mode = "demo"
+            self._save_v9_mode("demo")
+            self.btn_master.setChecked(False)
+            self.cfg.trading_enabled = False
+            self._update_master_style(False)
+            save_copilot_config(self.cfg)
+            self._stop_legacy_trader()
+            self._stop_v9_runner()
+            pid = self._start_v9_runner("demo")
+            self.lbl_status.setText(f"🧪 v9 Gerilla 5m DEMO mód elindítva (PID {pid}) — régi Trader leállítva!")
+
+        self._refresh_v9_stats(sym)
+
+    def _on_v9_guerrilla_clicked(self):
+        order = ("off", "shadow", "demo")
+        cur = getattr(self, "v9_mode", "off")
+        nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else "shadow"
+        self._set_v9_mode(nxt)
+
+    def _refresh_v9_stats(self, sym: str):
+        if not hasattr(self, "btn_v9_demo") or not hasattr(self, "lbl_v9_stats"):
+            return
+        is_btc = "BTC" in str(sym).upper()
+        if not is_btc:
+            for b in (self.btn_v9_off, self.btn_v9_shadow, self.btn_v9_demo):
+                b.setEnabled(False)
+                b.setStyleSheet(
+                    "QPushButton { background-color: #20242a; color: #64748b; border: 1px solid #334155; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+                )
+            self.lbl_v9_stats.setText("⚔️ v9 5m: csak BTCUSD-n aktív")
+            return
+
+        for b in (self.btn_v9_off, self.btn_v9_shadow, self.btn_v9_demo):
+            b.setEnabled(True)
+
+        mode = getattr(self, "v9_mode", "off")
+        pid = self._get_v9_pid()
+        st = self._read_v9_status()
+        # Csak akkor fogadjuk el a státusz JSON-t, ha ugyanehhez a PID-hez tartozik!
+        st_fresh = bool(pid and int(st.get("pid", 0) or 0) == int(pid))
+
+        idle_qss = (
+            "QPushButton { background-color: #24303c; color: #94a3b8; border: 1px solid #475569; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { border-color: #64748b; color: #e2e8f0; }"
+        )
+        self.btn_v9_off.setStyleSheet(
+            "QPushButton { background-color: #334155; color: #f8fafc; border: 2px solid #94a3b8; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "off" else idle_qss
+        )
+        self.btn_v9_shadow.setStyleSheet(
+            "QPushButton { background-color: #0369a1; color: #e0f2fe; border: 2px solid #38bdf8; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "shadow" else idle_qss
+        )
+        self.btn_v9_demo.setStyleSheet(
+            "QPushButton { background-color: #16a34a; color: #ffffff; border: 2px solid #4ade80; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "demo" else idle_qss
+        )
+
+        if mode == "demo":
+            bdr, col, bg = "#22c55e", "#86efac", "#14291e"
+        elif mode == "shadow":
+            bdr, col, bg = "#38bdf8", "#7dd3fc", "#132231"
+        else:
+            bdr, col, bg = "#475569", "#cbd5e1", "#141720"
+
+        self.lbl_v9_stats.setStyleSheet(
+            f"background-color: {bg}; color: {col}; border: 1px solid {bdr}; "
+            "border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: bold;"
+        )
+        if pid:
+            tag = "🧪 DEMO" if mode == "demo" else ("👁️ PAPÍR" if mode == "shadow" else "⚔️ v9")
+            if st_fresh:
+                legs = int(st.get("active_legs", 0) or 0)
+                spd = float(st.get("spread_usd", 0.0) or 0.0)
+                pnl = float(st.get("daily_realized_usd", 0.0) or 0.0)
+                tr = int(st.get("daily_trades", 0) or 0)
+                self.lbl_v9_stats.setText(
+                    f"{tag} (PID {pid}) | Láb:{legs}/2 | Spd:${spd:.2f} | Napi:${pnl:+.2f} ({tr}tr)"
+                )
+            else:
+                self.lbl_v9_stats.setText(f"{tag} (Indul... PID {pid}) | Bemelegítés...")
+        elif mode in ("shadow", "demo"):
+            self.lbl_v9_stats.setText(f"⚔️ v9 5m ({mode.upper()}): nem fut — kattints!")
+        else:
+            self.lbl_v9_stats.setText("⚔️ v9 5m: KI | Válassz: Papír / DEMO")
+
+    # ------------------------------------------------------------------
+    # Wingman Academy (5m + 2m/3m) Lifecycle & Status
+    # ------------------------------------------------------------------
+    def _load_wm_acad_mode(self) -> str:
+        try:
+            if os.path.exists(V9_PREFS_PATH):
+                with open(V9_PREFS_PATH, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                m = str(d.get("wingman_academy_mode", "off")).lower()
+                if m in ("off", "paper", "demo_exam", "demo_wingman"):
+                    return m
+        except Exception:
+            pass
+        return "off"
+
+    def _save_wm_acad_mode(self, mode: str) -> None:
+        m = mode if mode in ("off", "paper", "demo_exam", "demo_wingman") else "off"
+        data = {}
+        try:
+            if os.path.exists(V9_PREFS_PATH):
+                with open(V9_PREFS_PATH, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    data = raw
+        except Exception:
+            data = {}
+        data["wingman_academy_mode"] = m
+        try:
+            os.makedirs(os.path.dirname(V9_PREFS_PATH), exist_ok=True)
+            tmp = f"{V9_PREFS_PATH}.tmp.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, V9_PREFS_PATH)
+        except Exception:
+            pass
+
+    def _get_wm_acad_pid(self):
+        try:
+            if os.path.exists(WM_ACAD_PID_PATH):
+                with open(WM_ACAD_PID_PATH, "r", encoding="utf-8") as f:
+                    pid = int(f.read().strip())
+                if os.path.exists(f"/proc/{pid}"):
+                    return pid
+        except Exception:
+            pass
+        try:
+            out = subprocess.check_output(
+                ["pgrep", "-f", "wingman_academy/wingman_live_runner.py"], text=True
+            ).strip()
+            for tok in out.splitlines():
+                if tok.strip().isdigit():
+                    return int(tok.strip())
+        except Exception:
+            pass
+        return None
+
+    def _read_wm_acad_status(self) -> dict:
+        try:
+            if os.path.exists(WM_ACAD_STATUS_PATH):
+                with open(WM_ACAD_STATUS_PATH, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    return d
+        except Exception:
+            pass
+        return {}
+
+    def _stop_wm_acad_runner(self) -> None:
+        pid = self._get_wm_acad_pid()
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+                time.sleep(0.3)
+                if os.path.exists(f"/proc/{pid}"):
+                    os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+        try:
+            subprocess.run(
+                ["pkill", "-f", "wingman_academy/wingman_live_runner.py"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+        try:
+            if os.path.exists(WM_ACAD_PID_PATH):
+                os.remove(WM_ACAD_PID_PATH)
+        except Exception:
+            pass
+
+    def _load_wm_shield_mode(self) -> str:
+        try:
+            if os.path.exists(V9_PREFS_PATH):
+                with open(V9_PREFS_PATH, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                m = str(d.get("wingman_shield_mode", "hybrid")).lower()
+                if m in ("hybrid", "pajzs", "legzsak", "off"):
+                    return m
+        except Exception:
+            pass
+        return "hybrid"
+
+    def _save_wm_shield_mode(self, mode: str) -> None:
+        m = mode if mode in ("hybrid", "pajzs", "legzsak", "off") else "hybrid"
+        data = {}
+        try:
+            if os.path.exists(V9_PREFS_PATH):
+                with open(V9_PREFS_PATH, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    data = raw
+        except Exception:
+            data = {}
+        data["wingman_shield_mode"] = m
+        try:
+            os.makedirs(os.path.dirname(V9_PREFS_PATH), exist_ok=True)
+            tmp = f"{V9_PREFS_PATH}.tmp.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, V9_PREFS_PATH)
+        except Exception:
+            pass
+
+    def _on_wm_shield_changed(self):
+        if not hasattr(self, "cmb_wm_shield"):
+            return
+        m = str(self.cmb_wm_shield.currentData() or "hybrid")
+        self.wm_shield_mode = m
+        self._save_wm_shield_mode(m)
+        self.lbl_status.setText(f"🛡️🎈 Pajzs–Légzsák mód mentve: {m.upper()} (következő Wingman indításkor aktív).")
+
+    def _start_wm_acad_runner(self, mode: str):
+        env = os.environ.copy()
+        env["OMP_NUM_THREADS"] = "1"
+        env["OPENBLAS_NUM_THREADS"] = "1"
+        env["MKL_NUM_THREADS"] = "1"
+        env["CUDA_VISIBLE_DEVICES"] = "0"
+        env["TRA_TCN_DISABLED"] = "1"
+        env["PYTHONPATH"] = "/data/LGBM_copilot/src"
+        py_bin = "/home/Jules/jules_venv/bin/python"
+        if not os.path.exists(py_bin):
+            py_bin = sys.executable
+        try:
+            if os.path.exists(WM_ACAD_STATUS_PATH):
+                os.remove(WM_ACAD_STATUS_PATH)
+        except Exception:
+            pass
+        sh_mode = str(getattr(self, "wm_shield_mode", "hybrid") or "hybrid")
+        log_f = open(WM_ACAD_LOG_PATH, "a", encoding="utf-8")
+        proc = subprocess.Popen(
+            [py_bin, "-u", WM_ACAD_RUNNER_PATH, "--mode", mode, "--symbol", "BTCUSD", "--shield-mode", sh_mode],
+            env=env, stdout=log_f, stderr=log_f, start_new_session=True,
+        )
+        try:
+            log_f.close()
+        except Exception:
+            pass
+        try:
+            with open(WM_ACAD_PID_PATH, "w", encoding="utf-8") as f:
+                f.write(str(proc.pid))
+        except Exception:
+            pass
+        return proc.pid
+
+    def _set_wm_acad_mode(self, target_mode: str):
+        sym, _ = self._detect_active_instrument()
+        if target_mode != "off" and "BTC" not in str(sym).upper():
+            self.lbl_status.setText("🎓 Wingman Academy csak BTCUSD-n indítható!")
+            return
+        if target_mode not in ("off", "paper", "demo_exam", "demo_wingman"):
+            target_mode = "off"
+
+        if target_mode == "off":
+            self._stop_wm_acad_runner()
+            self.wm_acad_mode = "off"
+            self._save_wm_acad_mode("off")
+            self.lbl_status.setText("⚪ Wingman Academy LEÁLLÍTVA.")
+        elif target_mode == "paper":
+            self._stop_wm_acad_runner()
+            self.wm_acad_mode = "paper"
+            self._save_wm_acad_mode("paper")
+            pid = self._start_wm_acad_runner("paper")
+            self.lbl_status.setText(f"👁️ Academy PAPÍR mód indul (PID {pid}) — 0 MT5 megbízás!")
+        else:
+            # Szigorú kölcsönös kizárás v9 DEMO és régi Trader ellen!
+            self._stop_v9_runner()
+            self.v9_mode = "off"
+            self._save_v9_mode("off")
+            self.btn_master.setChecked(False)
+            self.cfg.trading_enabled = False
+            self._update_master_style(False)
+            save_copilot_config(self.cfg)
+            self._stop_legacy_trader()
+            self._stop_wm_acad_runner()
+            self.wm_acad_mode = target_mode
+            self._save_wm_acad_mode(target_mode)
+            pid = self._start_wm_acad_runner(target_mode)
+            lbl = "Demo Vizsga" if target_mode == "demo_exam" else "Demo Wingman"
+            self.lbl_status.setText(f"🎓 Academy {lbl} indul (PID {pid}) — régi Trader/v9 DEMO leállítva!")
+        self._refresh_v9_stats(sym)
+        self._refresh_wm_acad_stats(sym)
+
+    def _refresh_wm_acad_stats(self, sym: str):
+        if not hasattr(self, "btn_wm_wingman") or not hasattr(self, "lbl_wm_acad_stats"):
+            return
+        is_btc = "BTC" in str(sym).upper()
+        for b in (self.btn_wm_off, self.btn_wm_paper, self.btn_wm_exam, self.btn_wm_wingman):
+            b.setEnabled(is_btc)
+        if not is_btc:
+            self.lbl_wm_acad_stats.setText("🎓 Academy: csak BTCUSD-n aktív")
+            return
+        mode = getattr(self, "wm_acad_mode", "off")
+        pid = self._get_wm_acad_pid()
+        st = self._read_wm_acad_status()
+        st_fresh = bool(pid and int(st.get("pid", 0) or 0) == int(pid))
+        idle_qss = (
+            "QPushButton { background-color: #24303c; color: #94a3b8; border: 1px solid #475569; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+        )
+        self.btn_wm_off.setStyleSheet(
+            "QPushButton { background-color: #334155; color: #f8fafc; border: 2px solid #94a3b8; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "off" else idle_qss
+        )
+        self.btn_wm_paper.setStyleSheet(
+            "QPushButton { background-color: #0369a1; color: #e0f2fe; border: 2px solid #38bdf8; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "paper" else idle_qss
+        )
+        self.btn_wm_exam.setStyleSheet(
+            "QPushButton { background-color: #b45309; color: #fef3c7; border: 2px solid #f59e0b; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "demo_exam" else idle_qss
+        )
+        self.btn_wm_wingman.setStyleSheet(
+            "QPushButton { background-color: #15803d; color: #dcfce7; border: 2px solid #4ade80; border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            if mode == "demo_wingman" else idle_qss
+        )
+        if pid and st_fresh:
+            if st.get("feed_mismatch"):
+                self.lbl_wm_acad_stats.setText(
+                    f"⚠️ {st['feed_mismatch']} | PID {pid} várakozik BTC feedre"
+                )
+            else:
+                sc = st.get("score", {}) or {}
+                chop_tag = "⚠️A/B TILT" if sc.get("chop_blocked", True) else "🟢A/B OK"
+                pnl = float(st.get("daily_realized_usd", 0.0) or 0.0)
+                legs = int(st.get("active_legs", 0) or 0)
+                spd = float(st.get("spread_usd", 0.0) or 0.0)
+                adv = f" | {st['manual_alert']}" if st.get("manual_alert") else ""
+                hs = st.get("hybrid_shield") or {}
+                hs_badge = f" | {hs['state_badge']}" if hs.get("state_badge") else ""
+                self.lbl_wm_acad_stats.setText(
+                    f"5m:{sc.get('lbl_5m','—')} 3m:{sc.get('lbl_3m','—')} 2m:{sc.get('lbl_2m','—')} | {chop_tag} | Láb:{legs}/2 Spd:${spd:.1f} ${pnl:+.2f}{hs_badge}{adv}"
+                )
+        elif pid:
+            self.lbl_wm_acad_stats.setText(f"🎓 Academy ({mode}) PID {pid} | Bemelegítés...")
+        else:
+            self.lbl_wm_acad_stats.setText("🎓 Academy 5m+2/3m: KI | Válassz: Papír / Vizsga / Wingman")
+
+    def _on_open_academy_radar(self):
+        script = "/data/LGBM_copilot/start_academy_radar.sh"
+        try:
+            subprocess.Popen(["bash", script], start_new_session=True)
+            self.lbl_status.setText("📡 Új Academy Radar panel indítva (régi Advisor érintetlen).")
+        except Exception as e:
+            self.lbl_status.setText(f"⚠️ Academy Radar indítási hiba: {e}")
 
     def _on_auto_basket_toggled(self):
         self.cfg.auto_basket_close = self.btn_auto_basket.isChecked()
@@ -1075,6 +1863,8 @@ class CopilotControlPanel(QMainWindow):
         self.btn_auto_basket.setChecked(bool(getattr(self.cfg, "auto_basket_close", True)))
         self.btn_abandon_early.setChecked(bool(getattr(self.cfg, "abandon_early_enabled", True)))
         self.btn_wingman.setChecked(bool(getattr(self.cfg, "wingman_mode", True)))
+        if hasattr(self, "btn_sl_duelist"):
+            self.btn_sl_duelist.setChecked(bool(getattr(self.cfg, "sl_duelist_mode", False)))
         self._update_human_override_styles()
         self.btn_adv100.setChecked(self.cfg.nn_profile == "adv100")
         self.btn_adv0.setChecked(self.cfg.nn_profile == "adv0")
@@ -1130,6 +1920,8 @@ class CopilotControlPanel(QMainWindow):
         if btc_on and "btc_fa_lgbm_mcts_commander" not in str(model_name):
             model_name = "btc_fa_lgbm_mcts_commander.pkl [62d Fa-LGBM + 30d Mély-L2 TCN]"
         btc_tag = "   |   🌲⚔️ BLITZ_TREND/RAID + $3/$8/$18 (10/10)" if btc_on else ""
+        if getattr(self.cfg, "sl_duelist_mode", False):
+            btc_tag += "   |   🤺 SL DUELIST (KENTAUR)"
         self.lbl_instrument.setText(f"🎯 Aktív instrumentum: {sym}   |   🧠 Modell: {model_name}{btc_tag}")
 
     def _load_optuna_preset(self, profile: str) -> dict:
@@ -1234,6 +2026,8 @@ class CopilotControlPanel(QMainWindow):
         self.cfg.auto_basket_close = self.btn_auto_basket.isChecked()
         self.cfg.abandon_early_enabled = self.btn_abandon_early.isChecked()
         self.cfg.wingman_mode = self.btn_wingman.isChecked()
+        if hasattr(self, "btn_sl_duelist"):
+            self.cfg.sl_duelist_mode = self.btn_sl_duelist.isChecked()
         self.cfg.config_seq = int(time.time() * 1000)
 
         save_copilot_config(self.cfg)
@@ -1473,6 +2267,11 @@ class CopilotControlPanel(QMainWindow):
             self._sync_from_cfg()
         self._update_instrument_banner()
         if not self._is_trader_running():
+            if getattr(self, "v9_mode", "off") == "demo" and self._get_v9_pid():
+                self.lbl_status.setText(
+                    "🧪 [v9 DEMO AKTÍV] 5m Gerilla fut — régi smc_live_trader szünetel"
+                )
+                return
             st = "AKTÍV" if self.cfg.trading_enabled else "STOP"
             self.lbl_status.setText(
                 f"⚠️ [{st}] Trader motor (smc_live_trader.py) NEM FUT!"

@@ -246,11 +246,22 @@ class ScalperSystemWatchdog:
                                          f"/tmp/smc_live_trader_{self.symbol}.pid",
                                          "/data/tmp/smc_live_trader.log"),
         }
+        if self.symbol == "BTCUSD":
+            self.components["btc_sigint"] = ComponentWatch(
+                "btc_sigint",
+                "BTC Deep-L2 SIGINT Collector",
+                "btc_nsa_sigint_orderbook_fa_lgbm_mcts.py",
+                "/tmp/btc_nsa_sigint.pid",
+                "/tmp/btc_nsa_sigint.log",
+            )
 
         self.last_tick_seen = time.time()
         self.last_tick_id = None
         self.mt5_was_running = False
         self.ea_was_connected = False
+        self.ea_disconnected_since = None
+        self.last_ea_alert_ts = 0.0
+        self.last_sigint_fresh_check = 0.0
         log_event("WATCHDOG", "INFO", f"Watchdog elindult. Cél szimbólum: {self.symbol}, Ellenőrzési intervallum: {CHECK_INTERVAL_SEC}s")
 
     def check_mt5_status(self) -> bool:
@@ -324,6 +335,29 @@ class ScalperSystemWatchdog:
             pass
         return "desktop"
 
+    def _is_v9_demo_active(self) -> bool:
+        """True ha BTCUSD-n a v9 Gerilla 5m DEMO mód aktív (ilyenkor NEM indítjuk újra a régi smc_live_trader-t!)."""
+        if self.symbol != "BTCUSD":
+            return False
+        prefs_path = BASE_DIR / "state" / "launcher_prefs.json"
+        try:
+            if prefs_path.exists():
+                with open(prefs_path, "r", encoding="utf-8") as f:
+                    if str(json.load(f).get("v9_guerrilla_mode", "off")).lower() == "demo":
+                        return True
+        except Exception:
+            pass
+        try:
+            out = subprocess.check_output(
+                ["pgrep", "-af", "btc_v9_guerrilla/live_runner.py"], text=True
+            )
+            for ln in out.splitlines():
+                if "--mode demo" in ln:
+                    return True
+        except Exception:
+            pass
+        return False
+
     def restart_component(self, comp: ComponentWatch):
         if not comp.can_restart():
             log_event(comp.key, "ERROR", f"Túl sok újraindítás 10 percen belül ({len(comp.restart_times)}/{MAX_RESTARTS_PER_WINDOW})! Auto-restart felfüggesztve a végtelen ciklus elkerülésére.")
@@ -350,7 +384,15 @@ class ScalperSystemWatchdog:
         elif comp.key == "advisor":
             subprocess.run(f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/advisor_window.py --symbol '{self.symbol}' > '{comp.log_file}' 2>&1 &", shell=True)
         elif comp.key == "smc_trader":
+            if self._is_v9_demo_active():
+                log_event("smc_trader", "INFO", "v9 Gerilla 5m DEMO aktív — régi smc_live_trader újraindítás kihagyva.")
+                return
             subprocess.run(f"setsid nohup bash /data/LGBM_copilot/smc_trader_start.sh > '{comp.log_file}' 2>&1 &", shell=True)
+        elif comp.key == "btc_sigint":
+            subprocess.run(
+                f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/btc_fa_lgbm_mcts_chain/btc_nsa_sigint_orderbook_fa_lgbm_mcts.py > '{comp.log_file}' 2>&1 &",
+                shell=True,
+            )
 
     def run_cycle(self):
         # 1. MT5 ellenőrzés
@@ -363,11 +405,44 @@ class ScalperSystemWatchdog:
 
         # 2. MT5 EA TCP kapcsolat ellenőrzés
         ea_connected = self.check_ea_tcp_connection()
+        now_w = time.time()
         if not ea_connected and self.ea_was_connected:
             log_event("BRIDGE", "WARNING", "A MetaTrader 5 EA kapcsolat megszakadt a TCP 5556 porton!")
         elif ea_connected and not self.ea_was_connected:
             log_event("BRIDGE", "INFO", "A MetaTrader 5 EA sikeresen csatlakozott a TCP 5556 portra.")
+        if ea_connected:
+            self.ea_disconnected_since = None
+        elif mt5_running:
+            if self.ea_disconnected_since is None:
+                self.ea_disconnected_since = now_w
+            elif (now_w - self.ea_disconnected_since) >= 60.0 and (now_w - self.last_ea_alert_ts) >= 60.0:
+                log_event(
+                    "BRIDGE",
+                    "CRITICAL",
+                    f"MT5 fut, de a TCP 5556 EA kapcsolat {int(now_w - self.ea_disconnected_since)}s ideje megszakadt!",
+                )
+                self.last_ea_alert_ts = now_w
         self.ea_was_connected = ea_connected
+
+        # 2b. BTC Deep-L2 SIGINT korpusz frissesség őrzés (elakadt daemon auto-restart)
+        if self.symbol == "BTCUSD" and (now_w - self.last_sigint_fresh_check) >= 30.0:
+            self.last_sigint_fresh_check = now_w
+            sig_jsonl = BASE_DIR / "logs" / "btc_nsa_sigint_leadlag_fa_lgbm_mcts.jsonl"
+            if sig_jsonl.exists() and "btc_sigint" in self.components:
+                try:
+                    age_s = now_w - sig_jsonl.stat().st_mtime
+                    alive_sig, _ = self.components["btc_sigint"].is_alive()
+                    if alive_sig and age_s > 150.0:
+                        log_event(
+                            "btc_sigint",
+                            "CRITICAL",
+                            f"Deep-L2 SIGINT JSONL {int(age_s)}s ideje nem frissült — elakadt daemon újraindítása!",
+                        )
+                        subprocess.run("pkill -TERM -f 'btc_nsa_sigint_orderbook_fa_lgbm_mcts.py'", shell=True)
+                        time.sleep(1)
+                        self.restart_component(self.components["btc_sigint"])
+                except Exception:
+                    pass
 
         # 3. Különösen a csartnál: zombi és keyword scan
         self.check_zombie_renderers()
@@ -375,6 +450,9 @@ class ScalperSystemWatchdog:
 
         # 4. Mind a 6 komponens élő állapotának ellenőrzése
         for key, comp in self.components.items():
+            if key == "smc_trader" and self._is_v9_demo_active():
+                comp.was_running = False
+                continue
             alive, pid = comp.is_alive()
             if not alive:
                 if comp.was_running:

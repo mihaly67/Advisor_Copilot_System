@@ -371,6 +371,80 @@ class BtcFaLgbmMctsChain:
         self.last_telemetry: Dict[str, Any] = {}
         self._last_log_step_ts: float = 0.0
 
+        # Elszigetelt SL Duelist (Kentaur) állapot — a V7B alapmodell & tapasztalati fájl érintetlen marad!
+        self._kentaur_active: bool = False
+        self._kentaur_log_path: str = f"/data/LGBM_copilot/state/sl_duelist_kentaur_{self.symbol}.jsonl"
+        self._kentaur_model_path: str = f"/data/LGBM_copilot/models/btc_sl_duelist_kentaur_{self.symbol}.pkl"
+        self._kentaur_commander: Optional[BtcFaLgbmCommander] = None
+        if os.path.exists(self._kentaur_model_path):
+            try:
+                _kc = BtcFaLgbmCommander(model_path=self._kentaur_model_path, playbook_txt_path="")
+                if _kc.loaded:
+                    self._kentaur_commander = _kc
+            except Exception:
+                self._kentaur_commander = None
+        self._kentaur_ep_steps: Deque[Dict[str, Any]] = deque(maxlen=240)
+        self._kentaur_ep_min_pl: float = 0.0
+        self._kentaur_ep_peak_pl: float = 0.0
+        self._kentaur_ep_pilot_max_n: int = 0
+        self._kentaur_ep_bot_max_n: int = 0
+        self._kentaur_last_step_ts: float = 0.0
+        self._kentaur_ep_start_bal: float = 0.0
+
+    def _flush_kentaur_episode(
+        self,
+        realized_pnl_usd: float,
+        max_dd_usd: float = 0.0,
+        source: str = "BASKET",
+    ) -> Dict[str, Any]:
+        """Különálló, DD-büntetett (PnL - 0.5×MaxDD) Kentaur csatanapló mentése (V7B érintetlen!)."""
+        if not self._kentaur_ep_steps:
+            return {"recorded": 0, "kentaur": True}
+        steps = list(self._kentaur_ep_steps)
+        pnl = float(realized_pnl_usd)
+        eff_dd = max(
+            float(max_dd_usd),
+            max(0.0, -float(self._kentaur_ep_min_pl)),
+            max(0.0, float(self._kentaur_ep_peak_pl) - pnl),
+        )
+        risk_adj = round(pnl - 0.50 * eff_dd, 3)
+        if pnl > 0.0 and risk_adj >= 0.15:
+            verdict = "REWARD"
+        elif pnl > 0.0 and risk_adj < 0.0:
+            verdict = "LUCKY_DD_PENALTY"
+        elif pnl <= 0.0:
+            verdict = "PENALTY"
+        else:
+            verdict = "NEUTRAL"
+        row = {
+            "ts": round(time.time(), 2),
+            "symbol": self.symbol,
+            "source": str(source),
+            "realized_pnl_usd": round(pnl, 3),
+            "peak_pl_usd": round(float(self._kentaur_ep_peak_pl), 3),
+            "min_pl_usd": round(float(self._kentaur_ep_min_pl), 3),
+            "max_dd_usd": round(eff_dd, 3),
+            "risk_adj_score": risk_adj,
+            "verdict": verdict,
+            "pilot_max_n": int(self._kentaur_ep_pilot_max_n),
+            "bot_max_n": int(self._kentaur_ep_bot_max_n),
+            "n_steps": len(steps),
+            "steps": steps[-24:],
+        }
+        try:
+            os.makedirs(os.path.dirname(self._kentaur_log_path), exist_ok=True)
+            with open(self._kentaur_log_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, separators=(",", ":")) + "\n")
+        except Exception:
+            pass
+        self._kentaur_ep_steps.clear()
+        self._kentaur_ep_min_pl = 0.0
+        self._kentaur_ep_peak_pl = 0.0
+        self._kentaur_ep_pilot_max_n = 0
+        self._kentaur_ep_bot_max_n = 0
+        self._kentaur_ep_start_bal = 0.0
+        return {"recorded": 1, "kentaur": True, "risk_adj": risk_adj, "verdict": verdict}
+
     def _load_experience_tail(self, max_rows: int = 4096) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
         if not os.path.exists(self.experience_path):
@@ -449,8 +523,10 @@ class BtcFaLgbmMctsChain:
         sigint: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         ts_now = float(now_ts if now_ts is not None else time.time())
-        wingman_mode = bool(getattr(cfg, "wingman_mode", True)) if cfg is not None else True
-        auto_allowed = bool(getattr(cfg, "btc_wingman_autonomous", True)) if cfg is not None else True
+        sl_duelist_on = bool(getattr(cfg, "sl_duelist_mode", False)) if cfg is not None else False
+        self._kentaur_active = sl_duelist_on
+        wingman_mode = True if sl_duelist_on else (bool(getattr(cfg, "wingman_mode", True)) if cfg is not None else True)
+        auto_allowed = False if sl_duelist_on else (bool(getattr(cfg, "btc_wingman_autonomous", True)) if cfg is not None else True)
         max_pos_eff = min(10, max(1, int(getattr(cfg, "max_pos", 10) or 10))) if cfg is not None else 10
         max_pend_eff = min(10, max(1, int(getattr(cfg, "max_pend", 10) or 10))) if cfg is not None else 10
 
@@ -517,12 +593,17 @@ class BtcFaLgbmMctsChain:
             r_15s_atr=float(intel.vec34[16]),
             sigint=sigint,
         )
-        if doc_rows:
+        if doc_rows and (not sl_duelist_on):
             self._append_experience_rows(doc_rows)
         doctrine_pressure = self.doctrine_tracker.pressure_dict()
 
-        # 2. L2 Fa-LGBM Parancsnok
-        cmd_out = self.commander.decide(
+        # 2. L2 Fa-LGBM Parancsnok (Kentaur módban külön modell ha létezik, különben read-only V7B)
+        active_cmd = (
+            self._kentaur_commander
+            if (sl_duelist_on and self._kentaur_commander is not None and self._kentaur_commander.loaded)
+            else self.commander
+        )
+        cmd_out = active_cmd.decide(
             intel,
             force_fallback=force_fallback,
             doctrine_pressure=doctrine_pressure,
@@ -615,6 +696,11 @@ class BtcFaLgbmMctsChain:
             float(dec_st.get("active_buy_hold_s", 0.0) or 0.0),
             float(dec_st.get("active_sell_hold_s", 0.0) or 0.0),
         )
+        block_reasons = {
+            "spearhead": str(getattr(self.unit_spearhead, "last_block_reason", "") or ""),
+            "ambush": str(getattr(self.unit_ambush, "last_block_reason", "") or ""),
+            "flank": str(getattr(self.unit_flank, "last_block_reason", "") or ""),
+        }
         if commands:
             exec_status = f"VÉGREHAJT: {'+'.join(active_units[:2])}"
         elif intel.pilot_n > 0:
@@ -626,8 +712,14 @@ class BtcFaLgbmMctsChain:
             exec_status = f"⏳ FÉLREVEZETÉS KIVÁRÁS ({h_s}s): {dec_st.get('last_pull_desc') or 'FAL ELRÁNTVA'}"
         elif demoted:
             exec_status = "VÉDELEM: vágási küszöb alatt"
-        elif n_open_all > 0 and len(self.unit_harvest.be_protected_tks) == 0 and eff_pb_id in (2, 3, 4):
-            exec_status = "VÁR: 1. láb BE-SL pajzsra"
+        elif eff_pb_id == 1:
+            exec_status = f"BLOKK(AMBUSH): {block_reasons['ambush'] or block_reasons['spearhead'] or 'N/A'}"
+        elif eff_pb_id == 2:
+            exec_status = f"BLOKK(FLANK): {block_reasons['flank'] or 'N/A'} | SP:{block_reasons['spearhead'] or '—'}"
+        elif eff_pb_id in (3, 4) and n_open_all > 0 and len(self.unit_harvest.be_protected_tks) == 0:
+            exec_status = f"VÁR: 1. láb BE-SL pajzsra ({block_reasons['spearhead'] or 'NO_BE'})"
+        elif eff_pb_id in (3, 4) and block_reasons["spearhead"]:
+            exec_status = f"BLOKK({eff_pb_name[:7]}): {block_reasons['spearhead']}"
         elif n_open_all > 0 and n_non_bait_pends >= 2:
             exec_status = "FEDEZVE: csapdák kint"
         elif int(cmd_out.get("cmd_dir", 0) or 0) == 0:
@@ -664,10 +756,11 @@ class BtcFaLgbmMctsChain:
         telemetry = {
             "enabled": True,
             "symbol": self.symbol,
-            "mode": intel.mode_str,
-            "model_loaded": bool(self.commander.loaded),
+            "mode": "SL_DUELIST_KENTAUR" if sl_duelist_on else intel.mode_str,
+            "sl_duelist_mode": bool(sl_duelist_on),
+            "model_loaded": bool(active_cmd.loaded),
             "source": cmd_out["source"],
-            "live_updates": int(self.commander.live_updates),
+            "live_updates": int(active_cmd.live_updates),
             "samples": int(len(self._experience_cache)),
             "l1": {
                 "atr_m1": round(intel.atr_m1, 2),
@@ -688,6 +781,8 @@ class BtcFaLgbmMctsChain:
                 "mh_eff_30m": round(float(getattr(intel, "mh_eff_30m", 0.0) or 0.0), 3),
                 "slow_trend_dir": int(getattr(intel, "slow_trend_dir", 0) or 0),
                 "chop_hour_active": bool(getattr(intel, "chop_hour_active", False)),
+                "hmm_shock_against": bool(getattr(intel, "hmm_shock_against", False)),
+                "nn_ob_used": bool(getattr(cfg, "nn_ob_use_in_decisions", False)),
             },
             "l2_commander": {
                 "playbook_id": eff_pb_id,
@@ -719,6 +814,7 @@ class BtcFaLgbmMctsChain:
                 "arm": mcts_plan["tactical_arm"],
                 "defcon": mcts_plan["defcon"],
                 "defcon_label": mcts_plan["defcon_label"],
+                "scale_in_dir": int(mcts_plan.get("scale_in_dir", 0) or 0),
                 "pressure_active": bool(mcts_plan.get("pressure_active", False)),
                 "paper_dunkirk_demoted": demoted,
                 "cvar95": mcts_plan["cvar95"],
@@ -734,6 +830,7 @@ class BtcFaLgbmMctsChain:
                 "be_protected_n": int(len(self.unit_harvest.be_protected_tks)),
                 "auto_wingman_active": bool(intel.pilot_n > 0),
                 "exec_status": exec_status,
+                "block_reasons": block_reasons,
                 "deception": dec_st,
             },
             "l4_bait": dict(self.unit_l5_bait.last_status),
@@ -743,6 +840,46 @@ class BtcFaLgbmMctsChain:
             "us_command": us_command_tel,
         }
         self.last_telemetry = telemetry
+
+        # Kentaur epizód-követés (külön .jsonl; MT5 kézi zárás automatikus rögzítése is!)
+        if sl_duelist_on:
+            if n_open_all > 0:
+                if len(self._kentaur_ep_steps) == 0 and float(account_balance or 0.0) > 0.0:
+                    self._kentaur_ep_start_bal = float(account_balance)
+                self._kentaur_ep_min_pl = min(self._kentaur_ep_min_pl, float(intel.tot_pl))
+                self._kentaur_ep_peak_pl = max(self._kentaur_ep_peak_pl, float(intel.tot_pl))
+                self._kentaur_ep_pilot_max_n = max(self._kentaur_ep_pilot_max_n, int(intel.pilot_n))
+                self._kentaur_ep_bot_max_n = max(self._kentaur_ep_bot_max_n, int(intel.bot_n))
+                if (ts_now - self._kentaur_last_step_ts) >= 1.5:
+                    self._kentaur_last_step_ts = ts_now
+                    self._kentaur_ep_steps.append(
+                        {
+                            "ts": round(ts_now, 2),
+                            "obs34": [round(float(x), 5) for x in intel.vec34],
+                            "pb_id": int(cmd_out["playbook_id"]),
+                            "arm_id": int(mcts_plan.get("tactical_arm_id", 0) or 0),
+                            "defcon": int(mcts_plan["defcon"]),
+                            "pilot_n": int(intel.pilot_n),
+                            "pilot_dir": int(intel.pilot_dir),
+                            "pilot_pl": round(float(intel.pilot_pnl_usd), 3),
+                            "bot_n": int(intel.bot_n),
+                            "tot_pl": round(float(intel.tot_pl), 3),
+                            "mid": round(float(intel.mid), 2),
+                            "atr": round(float(intel.atr_m1), 2),
+                            "cmds": list(commands),
+                        }
+                    )
+            elif len(self._kentaur_ep_steps) > 0:
+                _last_pl = (
+                    (float(account_balance) - float(self._kentaur_ep_start_bal))
+                    if (float(account_balance or 0.0) > 0.0 and float(self._kentaur_ep_start_bal or 0.0) > 0.0)
+                    else float(self._kentaur_ep_steps[-1].get("tot_pl", 0.0) or 0.0)
+                )
+                self._flush_kentaur_episode(
+                    realized_pnl_usd=_last_pl,
+                    max_dd_usd=0.0,
+                    source="MT5_MANUAL_CLOSE",
+                )
 
         # Kompatibilitási szótárak a meglévő panel mezőihez
         meta_pb_compat = {
@@ -798,6 +935,14 @@ class BtcFaLgbmMctsChain:
         rl_enabled: bool = True,
     ) -> Dict[str, Any]:
         """Egyedi pozíció lezárásának jutalmazása / büntetése és élmény-tanítása."""
+        if self._kentaur_active:
+            return {
+                "ticket": int(ticket),
+                "pnl_usd": round(float(pnl_usd), 2),
+                "recorded": 0,
+                "retrained": False,
+                "kentaur_isolated": True,
+            }
         ind_rew, ind_pen = self.doctrine_tracker.record_individual_close(
             ticket=int(ticket),
             side=str(side),
@@ -854,6 +999,12 @@ class BtcFaLgbmMctsChain:
         rl_enabled: bool = True,
     ) -> Dict[str, Any]:
         """Lezárt kosár-epizódból címkézett Fa-LGBM tapasztalati mintákat ment és újratanít."""
+        if self._kentaur_active:
+            return self._flush_kentaur_episode(
+                realized_pnl_usd=realized_pnl_usd,
+                max_dd_usd=max_dd_usd,
+                source=source,
+            )
         if not self._step_buffer:
             return {"recorded": 0, "retrained": False}
 

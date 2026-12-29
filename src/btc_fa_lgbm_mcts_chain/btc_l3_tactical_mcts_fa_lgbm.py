@@ -469,15 +469,25 @@ class BtcTacticalMctsPlanner:
             defcon = 2
             defcon_label = "DEFCON_2_FLANK_SHIFT"
             cancel_same_pends = True
-            if n_tot >= 2 and (
-                (dom_pnl_atr <= -1.15 and flow_against_dom) or (dom_pnl_atr <= -1.55)
-            ):
-                stop_d = round(max(2.5 * spr, 0.95 * dist_m * atr, 20.0), 2)
-                h_lot = round(intel.lot_unit * (2.0 if dom_pnl_atr <= -1.60 else 1.0), 2)
-                if dom_dir == 1:
-                    hedge_stop = ("SELL_STOP", round(intel.bid - stop_d, 2), h_lot)
-                else:
-                    hedge_stop = ("BUY_STOP", round(intel.ask + stop_d, 2), h_lot)
+            stop_d = round(max(2.5 * spr, 0.65 * dist_m * atr, 20.0), 2)
+            h_lot = round(intel.lot_unit * (2.0 if dom_pnl_atr <= -1.60 else 1.0), 2)
+            if dom_dir == 1:
+                hedge_stop = ("SELL_STOP", round(intel.bid - stop_d, 2), h_lot)
+            else:
+                hedge_stop = ("BUY_STOP", round(intel.ask + stop_d, 2), h_lot)
+        elif (
+            (not both_sides)
+            and n_tot >= 1
+            and dom_dir != 0
+            and dom_pnl_atr <= -0.85
+            and flow_against_dom
+        ):
+            stop_d = round(max(2.5 * spr, 0.65 * dist_m * atr, 20.0), 2)
+            h_lot = round(intel.lot_unit, 2)
+            if dom_dir == 1:
+                hedge_stop = ("SELL_STOP", round(intel.bid - stop_d, 2), h_lot)
+            else:
+                hedge_stop = ("BUY_STOP", round(intel.ask + stop_d, 2), h_lot)
 
         # Proaktív távoli ellenoldali fedezés (DISTANT_FLANK_SHIELD) aktív több-lábas rajtaütés mögé:
         # Olyan távolságra (>=2.4x ATR, min $150), amelyre a normál zaj/visszateszt NEM reagál,
@@ -559,7 +569,7 @@ class BtcTacticalMctsPlanner:
                 if (
                     against_d
                     and (not _is_leg_recovering(p_d))
-                    and pnl_d <= -max(1.05 * lot_sc_d, 1.35 * one_atr_d)
+                    and pnl_d <= -max(0.68 * lot_sc_d, 1.15 * one_atr_d)
                 ):
                     dunkirk_cands.append(tk_d)
                     if len(dunkirk_cands) >= 2:
@@ -890,6 +900,12 @@ class BtcTacticalMctsPlanner:
                 or (raid_active and best_arm in (1, 2) and n_trend < 4)
                 or (raid_rescue and n_trend < 3)
                 or (pilot_support_active and n_trend < 4)
+                or (
+                    pb_id in (2, 3, 4)
+                    and defcon < 2
+                    and n_trend < 4
+                    and (n_tot == 0 or n_trend >= 1)
+                )
             )
         )
         scale_in_dir = cmd_dir if allow_scale_in else 0
