@@ -118,6 +118,11 @@ class TestAcademyRadarPanel(unittest.TestCase):
         hmm = res["hmm"]
         self.assertAlmostEqual(hmm["p_calm"] + hmm["p_active"] + hmm["p_shock"], 1.0, places=6)
         self.assertEqual(len(res["tcn"]["rows"]), 6)
+        self.assertEqual(res["tcn"].get("model_engine"), "lgbm_pro_v1")
+        self.assertGreater(res["tcn"]["ts_short_p"], 0.0)
+        self.assertLess(res["tcn"]["ts_short_p"], 1.0)
+        self.assertGreater(res["tcn"]["ts_med_p"], 0.0)
+        self.assertLess(res["tcn"]["ts_med_p"], 1.0)
         for r in res["tcn"]["rows"]:
             self.assertGreater(r["p_long"], 0.0)
             self.assertLess(r["p_long"], 1.0)
@@ -509,6 +514,34 @@ class TestAcademyRadarPanel(unittest.TestCase):
         self.assertIn("0.38", win.lbl_lot_warn.text())
         self.assertIn("TÚL NAGY LOT", win.lbl_veto.text())
         win.close()
+
+    def test_13_self_guard_present_bounded_and_causal(self):
+        bm1_a = self.bm1.copy()
+        res_a = self.engine.evaluate_snapshot(self.b5, None, bm1_a, None, spread_usd=5.0)
+        sg = res_a.get("self_guard")
+        self.assertIsInstance(sg, dict)
+        self.assertIn("Őrszem", sg.get("summary", ""))
+        for pil in ("tcn", "smc", "patch"):
+            for hk in ("+1m", "+2m"):
+                g = sg[pil][hk]
+                self.assertGreaterEqual(g["hit_rate"], 0.0)
+                self.assertLessEqual(g["hit_rate"], 1.0)
+                self.assertIsInstance(g["blocked"], bool)
+
+        # Future shock appended after current timestamp must leave prefix evaluation identical
+        t_cut = int(self.bm1["ts"].iloc[-20])
+        bm1_pref_a = self.bm1[self.bm1["ts"] <= t_cut].reset_index(drop=True)
+        bm1_pref_b = self.bm1.copy()
+        bm1_pref_b.loc[bm1_pref_b["ts"] > t_cut, ["open", "high", "low", "close"]] += 5000.0
+        bm1_pref_b = bm1_pref_b[bm1_pref_b["ts"] <= t_cut].reset_index(drop=True)
+        r1 = self.engine.evaluate_snapshot(self.b5, None, bm1_pref_a, None, spread_usd=5.0)
+        r2 = self.engine.evaluate_snapshot(self.b5, None, bm1_pref_b, None, spread_usd=5.0)
+        self.assertEqual(r1["self_guard"]["summary"], r2["self_guard"]["summary"])
+        self.assertAlmostEqual(
+            r1["self_guard"]["patch"]["+1m"]["hit_rate"],
+            r2["self_guard"]["patch"]["+1m"]["hit_rate"],
+            places=6,
+        )
 
 
 if __name__ == "__main__":

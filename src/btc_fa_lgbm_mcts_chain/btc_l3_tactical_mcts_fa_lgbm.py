@@ -91,7 +91,7 @@ def _btc_wave_mcts_kernel(
     counter_pl = sell_pl if cmd_dir >= 0 else buy_pl
     n_tot = n_trend + n_counter
     one_atr_usd = max(0.15, lot_unit * atr_px)
-    max_u = max(1, min(5, int(round(target_units))))
+    max_u = max(1, min(999, int(round(target_units))))
 
     if playbook_id == 0:  # AZINCOURT_HOLD
         if n_counter > 0 and counter_pl < -(1.5 * one_atr_usd):
@@ -99,15 +99,15 @@ def _btc_wave_mcts_kernel(
     else:
         strong_align = (alignment_score >= 0.50) and ((comp_score * dir_sign) > 0.15)
         pyramid_ok = (n_trend == 0) or (trend_pl >= 0.65 * one_atr_usd * float(n_trend) and strong_align) or (blitz_trend_dir != 0 and blitz_trend_dir == cmd_dir and trend_pl >= 0.25)
-        if cmd_dir != 0 and playbook_id in (2, 3, 4) and pyramid_ok and n_trend < max_u and same_near == 0 and n_tot < 8:
+        if cmd_dir != 0 and playbook_id in (2, 3, 4) and pyramid_ok and n_trend < max_u and same_near == 0:
             eligible[1] = 1  # SPEARHEAD_MARKET
         elif cmd_dir != 0 and playbook_id == 1 and n_tot == 0 and same_near == 0 and abs(comp_score) >= 0.12:
             eligible[1] = 1
 
-        if cmd_dir != 0 and playbook_id in (1, 2, 3, 4) and n_trend < max_u and n_same_pends < 2:
+        if cmd_dir != 0 and playbook_id in (1, 2, 3, 4) and n_trend < max_u:
             eligible[2] = 1  # AMBUSH_LIMIT
 
-        if (n_tot > 0 or playbook_id in (1, 2)) and cmd_dir != 0 and trap_units >= 0.5 and n_ctr_pends < 2:
+        if (n_tot > 0 or playbook_id in (1, 2)) and cmd_dir != 0 and trap_units >= 0.5:
             eligible[3] = 1  # FLANK_SHIELD
         if blitz_trend_dir != 0 and blitz_trend_dir == cmd_dir:
             eligible[3] = 0  # Globális trendben TILOS ellenoldali csapdát tenni a vonat elé!
@@ -341,6 +341,7 @@ class BtcTacticalMctsPlanner:
         evacuate_bot_only: bool = True,
         doctrine_pressure: Optional[Dict[str, float]] = None,
         be_protected_n: int = 0,
+        cfg: Any = None,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
         if not cls._WARMED:
@@ -350,13 +351,28 @@ class BtcTacticalMctsPlanner:
         stalemate_sec = float(dp.get("stalemate_sec", 0.0) or 0.0)
         war_chest = max(0.0, float(dp.get("balance_war_chest_usd", 0.0) or 0.0))
 
+        def _cfg_cap(field: str, default: int = 10) -> int:
+            if cfg is None:
+                return default
+            raw = getattr(cfg, field, default)
+            v = default if raw is None else int(raw)
+            return 999 if v <= 0 else max(1, v)
+
+        max_pos_cfg = _cfg_cap("max_pos", 10)
+        max_pend_cfg = _cfg_cap("max_pend", 10)
+        pend_rings_cfg = max(0, int(getattr(cfg, "pend_rings", 0) or 0)) if cfg is not None else 0
+        cfg_dist_min = max(0.0, float(getattr(cfg, "pend_dist_min", 0.0) or 0.0)) if cfg is not None else 0.0
+        cfg_ring_step = max(0.0, float(getattr(cfg, "pend_ring_step", 0.0) or 0.0)) if cfg is not None else 0.0
+        cfg_vol_mult = max(0.0, float(getattr(cfg, "pend_vol_mult", 0.0) or 0.0)) if cfg is not None else 0.0
+        entry_mode_cfg = str(getattr(cfg, "entry_mode", "hybrid")).lower() if cfg is not None else "hybrid"
+
         pb_id = int(cmd_dir_out.get("playbook_id", 0))
         cmd_dir = int(cmd_dir_out.get("cmd_dir", intel.signal_dir))
         blitz_trend_dir = int(cmd_dir_out.get("blitz_trend_dir", 0) or 0)
         target_units = float(cmd_dir_out.get("target_units", 2.0))
         trap_units = float(cmd_dir_out.get("trap_units", 1.0))
         same_pend_units = float(cmd_dir_out.get("same_pend_units", 1.0))
-        dist_m = max(0.65, min(2.20, float(cmd_dir_out.get("dist_atr_mult", 1.15))))
+        dist_m = max(0.10, min(8.00, float(cmd_dir_out.get("dist_atr_mult", 1.15))))
         trail_pat = max(0.25, min(0.90, float(cmd_dir_out.get("trail_patience", 0.55))))
 
         atr = intel.atr_m1
@@ -694,7 +710,8 @@ class BtcTacticalMctsPlanner:
             else float(intel.ctr_pends) * intel.lot_unit
         )
 
-        min_safe_dist = max(2.2 * spr, 15.0, 0.55 * atr)
+        # Fizikai bróker-spread padló (csak a bid/ask spreaden belüli elutasítás ellen)
+        broker_min_d = max(1.05 * spr, 2.0)
         same_traps: List[Tuple[str, float, float]] = []
         counter_traps: List[Tuple[str, float, float]] = []
         raid_dir = int(cmd_dir_out.get("raid_dir", 0) or 0)
@@ -723,17 +740,49 @@ class BtcTacticalMctsPlanner:
             and (blitz_trend_dir == 0 or blitz_trend_dir == intel.pilot_dir)
         )
 
-        want_same = 0 if cancel_same_pends else min(2, max(0, int(round(same_pend_units))))
+        # Szabad pending alap-távolság és lépésköz: 0.0 = Parancsnok AUTO választása, >0 = panel cél
+        if cfg_dist_min > 0.0:
+            pend_base_dist = max(
+                broker_min_d,
+                cfg_dist_min + (cfg_vol_mult * 0.25 * atr if cfg_vol_mult > 0.0 else 0.0),
+            )
+        else:
+            auto_b_mult = (
+                (0.32 if pressure_level >= 2 else 0.40)
+                if (pressure_active or raid_active or blitz_same)
+                else (0.65 if pb_id == 1 else 0.90)
+            )
+            pend_base_dist = max(broker_min_d, auto_b_mult * dist_m * atr)
+
+        if cfg_ring_step > 0.0:
+            pend_step_dist = max(
+                1.0,
+                cfg_ring_step + (cfg_vol_mult * 0.15 * atr if cfg_vol_mult > 0.0 else 0.0),
+            )
+        else:
+            auto_s_mult = (
+                0.30
+                if (pressure_active or raid_active or blitz_same)
+                else (0.50 if pb_id == 1 else 0.65)
+            )
+            pend_step_dist = max(max(0.5 * spr, 2.0), auto_s_mult * dist_m * atr)
+
+        free_pend_mode = bool(cfg is not None and entry_mode_cfg != "instant_only")
+        want_same = 0 if cancel_same_pends else max(2, int(round(same_pend_units)))
         if raid_active and not cancel_same_pends:
-            want_same = min(3, max(2, int(round(same_pend_units))))
+            want_same = max(want_same, 3, int(round(same_pend_units)))
         pressure_ladder_safe = bool(
-            (pilot_support_active or intel.tot_pl >= 0.25)
-            and (be_protected_n >= 1 or blitz_same or pilot_support_active)
+            (pilot_support_active or intel.tot_pl >= 0.25 or free_pend_mode)
+            and (be_protected_n >= 1 or blitz_same or pilot_support_active or free_pend_mode)
         )
         if pressure_active and pressure_ladder_safe:
-            want_same = min(5, max(5 if pressure_level >= 2 else 4, int(round(same_pend_units))))
+            want_same = max(want_same, 5 if pressure_level >= 2 else 4, int(round(same_pend_units)))
         if pilot_support_active:
-            want_same = min(5 if (pressure_active and pressure_ladder_safe) else 3, max(2, want_same))
+            want_same = max(want_same, 3 if not (pressure_active and pressure_ladder_safe) else 5)
+        if (not cancel_same_pends) and pend_rings_cfg > 0:
+            want_same = max(want_same, pend_rings_cfg)
+        want_same = 0 if cancel_same_pends else min(max_pend_cfg, want_same)
+
         mtf_d_l3 = float(intel.vec34[11])
         r1m_atr_now = float(intel.vec34[17])
         macro_strong_dir = 0
@@ -746,13 +795,14 @@ class BtcTacticalMctsPlanner:
         chop_hour_l3 = bool(cmd_dir_out.get("chop_hour_active", False))
         high_vol_or_trend_auto = bool(
             intel.pilot_n == 0
+            and (not free_pend_mode)
             and (atr >= 75.0 or blitz_trend_dir != 0 or abs(mtf_d_l3) >= 0.45 or slow_trend_l3 != 0 or chop_hour_l3)
         )
         if intel.pilot_n == 0 and pb_id in (0, 5):
             want_same = 0
         if high_vol_or_trend_auto and (not (pressure_active and pressure_ladder_safe)):
             want_same = 0
-        if (not raid_active) and (not pressure_active) and (not pilot_support_active):
+        if (not free_pend_mode) and (not raid_active) and (not pressure_active) and (not pilot_support_active):
             if n_tot >= 1 and dom_pnl_atr < 0.15 and intel.alignment_score < 0.50:
                 want_same = 0
             elif intel.pilot_n == 0:
@@ -760,38 +810,18 @@ class BtcTacticalMctsPlanner:
 
         if (blitz_trend_dir != 0 and cmd_dir == -blitz_trend_dir) or (macro_strong_dir != 0 and cmd_dir == -macro_strong_dir):
             want_same = 0
-        if pb_id != 0 and cmd_dir != 0 and want_same > cur_same_pends and n_tot < 8 and (not spike_opp_hard):
-            if pressure_active and pressure_ladder_safe:
-                s_d1 = max(2.2 * spr, 16.0, (0.42 if pressure_level >= 2 else 0.48) * atr)
-                step_p = max(1.8 * spr, 0.36 * atr)
-                s_dists = (s_d1, s_d1 + step_p, s_d1 + 2.0 * step_p, s_d1 + 3.0 * step_p, s_d1 + 4.0 * step_p)
-                need_s = min(5, want_same - cur_same_pends)
-                if cmd_dir > 0:
-                    s_kind, s_cands = "BUY_LIMIT", tuple(intel.bid - d_x for d_x in s_dists)
-                else:
-                    s_kind, s_cands = "SELL_LIMIT", tuple(intel.ask + d_x for d_x in s_dists)
-            elif raid_active or pilot_support_active:
-                s_d1 = max(2.2 * spr, 14.0, (0.38 if blitz_same else 0.42) * atr)
-                s_d2 = s_d1 + max(1.8 * spr, 0.37 * atr)
-                s_d3 = s_d2 + max(1.8 * spr, 0.40 * atr)
-                need_s = min(3, want_same - cur_same_pends)
-                if cmd_dir > 0:
-                    s_kind, s_cands = "BUY_LIMIT", (intel.bid - s_d1, intel.bid - s_d2, intel.bid - s_d3)
-                else:
-                    s_kind, s_cands = "SELL_LIMIT", (intel.ask + s_d1, intel.ask + s_d2, intel.ask + s_d3)
+        if pb_id != 0 and cmd_dir != 0 and want_same > cur_same_pends and n_tot < max_pos_cfg and (not spike_opp_hard):
+            need_s = min(8, max(0, want_same - cur_same_pends))
+            if cmd_dir > 0:
+                s_kind = "BUY_LIMIT"
+                s_cands = tuple(intel.bid - (pend_base_dist + k_s * pend_step_dist) for k_s in range(need_s))
             else:
-                s_d1 = max(min_safe_dist * 1.25, (0.95 if pb_id == 1 else 1.10) * dist_m * atr)
-                s_d2 = s_d1 + max(1.8 * spr, 0.75 * dist_m * atr)
-                need_s = min(2, want_same - cur_same_pends)
-                if cmd_dir > 0:
-                    s_kind, s_cands = "BUY_LIMIT", (intel.bid - s_d1, intel.bid - s_d2)
-                else:
-                    s_kind, s_cands = "SELL_LIMIT", (intel.ask + s_d1, intel.ask + s_d2)
-            for px_s in s_cands[:need_s]:
+                s_kind = "SELL_LIMIT"
+                s_cands = tuple(intel.ask + (pend_base_dist + k_s * pend_step_dist) for k_s in range(need_s))
+            for px_s in s_cands:
                 same_traps.append((s_kind, round(px_s, 2), round(intel.lot_unit, 2)))
 
-        # v6.4.2 Szigorú 1:1 pilóta támogató pending-létra: minden manuális éles belépésre pontosan 1 támogató pending
-        # (pilot_n=1 -> 1, pilot_n=5 -> 5), ütközésmentes N-szintes dinamikus létrán (önálló pilot_n==0 mód érintetlen!).
+        # v6.4.2 Pilóta támogató pending-létra: szabad max_pend_cfg / pend_rings_cfg szerint
         if (
             intel.pilot_n > 0
             and intel.pilot_dir != 0
@@ -806,16 +836,19 @@ class BtcTacticalMctsPlanner:
                 and str(o.get("order_kind", "")).upper() == _p_kind
                 and ((not _has_pw) or int(o.get("ticket", 0) or 0) in intel.copilot_pending_tickets)
             )
-            want_pilot_p = min(12, max(1, int(intel.pilot_n)))
+            want_pilot_p = min(
+                max_pend_cfg,
+                max(int(intel.pilot_n), pend_rings_cfg if pend_rings_cfg > 0 else int(intel.pilot_n)),
+            )
             same_traps = [t for t in same_traps if t[0] == _p_kind]
             rem_cap = max(0, want_pilot_p - cur_pilot_pends)
             if len(same_traps) > rem_cap:
                 same_traps = same_traps[:rem_cap]
-            if cur_pilot_pends + len(same_traps) < want_pilot_p and n_tot < 24:
-                d_base = max(2.5 * spr, 0.55 * atr, 22.0)
-                d_step = max(2.0 * spr, 0.45 * atr, 20.0)
-                min_col_p = max(1.4 * spr, 10.0)
-                need_p = min(4, want_pilot_p - cur_pilot_pends - len(same_traps))
+            if cur_pilot_pends + len(same_traps) < want_pilot_p and n_tot < max_pos_cfg:
+                d_base = pend_base_dist
+                d_step = pend_step_dist
+                min_col_p = max(1.0, min(0.45 * pend_step_dist, max(1.0 * spr, 2.0)))
+                need_p = min(6, want_pilot_p - cur_pilot_pends - len(same_traps))
                 added_p = 0
                 for k_slot in range(want_pilot_p):
                     if added_p >= need_p:
@@ -859,10 +892,8 @@ class BtcTacticalMctsPlanner:
         lot_imbalance = abs(intel.buy_lots - intel.sell_lots)
         max_ctr_lots = max(2.0 * intel.lot_unit, lot_imbalance + intel.lot_unit)
         if pb_id != 0 and dom_dir != 0 and n_tot > 0 and want_ctr > cur_ctr_pends and cur_ctr_lots < (max_ctr_lots - 1e-6) and (best_arm == 3 or pb_id in (2, 5) or defcon >= 2):
-            c_d1 = max(min_safe_dist * 1.15, (1.10 if pb_id == 2 else 1.45) * dist_m * atr)
-            if lot_imbalance >= 0.03 - 1e-6:
-                c_d1 = max(c_d1, 2.2 * atr, 140.0)
-            c_d2 = c_d1 + max(2.0 * spr, 0.85 * dist_m * atr)
+            c_d1 = max(broker_min_d, pend_base_dist * 1.15)
+            c_d2 = c_d1 + pend_step_dist
             need_c = min(2, want_ctr - cur_ctr_pends)
             if dom_dir > 0:
                 c_kind, c_cands = "SELL_LIMIT", (intel.ask + c_d1, intel.ask + c_d2)
@@ -893,17 +924,17 @@ class BtcTacticalMctsPlanner:
             (not spike_block_mkt)
             and cmd_dir != 0
             and pb_id not in (0, 5)
+            and n_trend < max_pos_cfg
             and (
                 (defcon < 2 and best_arm == 1)
-                or (blitz_same and n_trend < 5)
-                or (pressure_active and n_trend < 5)
-                or (raid_active and best_arm in (1, 2) and n_trend < 4)
-                or (raid_rescue and n_trend < 3)
-                or (pilot_support_active and n_trend < 4)
+                or blitz_same
+                or pressure_active
+                or (raid_active and best_arm in (1, 2))
+                or raid_rescue
+                or pilot_support_active
                 or (
                     pb_id in (2, 3, 4)
                     and defcon < 2
-                    and n_trend < 4
                     and (n_tot == 0 or n_trend >= 1)
                 )
             )
@@ -938,6 +969,8 @@ class BtcTacticalMctsPlanner:
             "paper_dunkirk_demoted": bool(paper_dunkirk_demoted),
             "trail_patience": round(trail_pat, 3),
             "dist_atr_mult": round(dist_m, 3),
+            "pend_base_dist": round(pend_base_dist, 2),
+            "pend_step_dist": round(pend_step_dist, 2),
             "scores": scores_out,
             "latency_ms": lat_ms,
         }

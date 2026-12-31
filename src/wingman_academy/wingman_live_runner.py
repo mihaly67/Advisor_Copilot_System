@@ -564,6 +564,10 @@ class WingmanAcademyRunner:
                 "consensus_3way": d.get("consensus_3way"),
                 "patch_itf": d.get("patch_itf"),
                 "c4_path": d.get("c4_path"),
+                "tra_tcn": d.get("tra_tcn"),
+                "smc_bias": d.get("smc_bias"),
+                "state_pred": d.get("state_pred"),
+                "model_engine": d.get("model_engine"),
             }
         except Exception:
             return None

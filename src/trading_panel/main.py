@@ -14,6 +14,7 @@ Architektúra:
 """
 import sys
 import os
+import logging
 
 os.environ.setdefault('PYQTGRAPH_QT_LIB', 'PyQt6')
 os.environ.setdefault('QTWEBENGINE_DISABLE_GPU', '0')
@@ -326,8 +327,35 @@ def main():
             os.environ["INSTRUMENT"] = arg.split('=', 1)[1].upper()
             break
 
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%H:%M:%S",
+            stream=sys.stdout,
+            force=False,
+        )
+
+    pid_file = None
+    if live:
+        sym = (os.environ.get("INSTRUMENT") or "BTCUSD").upper()
+        pid_file = f"/tmp/trading_panel_{sym}.pid"
+        try:
+            with open(pid_file, "w", encoding="utf-8") as f:
+                f.write(str(os.getpid()))
+        except Exception:
+            pid_file = None
+
     app = TradingPanelApp(live=live)
-    sys.exit(app.run())
+    try:
+        rc = app.run()
+    finally:
+        if pid_file and os.path.exists(pid_file):
+            try:
+                os.remove(pid_file)
+            except Exception:
+                pass
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

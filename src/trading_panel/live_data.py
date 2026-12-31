@@ -41,6 +41,7 @@ logger = logging.getLogger(__name__)
 
 ZMQ_SUB_PORT = 5557
 ZMQ_REQ_PORT = 5558
+MT5_ALERT_FILE = "/tmp/mt5_trade_alert.json"
 
 PENDING_TYPE_MAP = {
     2: ("BUY", "BUY_LIMIT"),
@@ -114,11 +115,17 @@ class LiveDataSource:
         self._msg_count = 0
 
         # ZMQ command client (PUSH → bridge PULL 5558)
+        self._cmd_lock = threading.Lock()
+        self._last_cmd_ok = True
+        self._last_cmd_ts = 0.0
+        self._cmd_fail_count = 0
+        self._last_cmd_error = ""
+        self._mt5_alert_mtime = 0.0
+        self._mt5_alert_data = None
+        self._mt5_alert_last_check = 0.0
         self._cmd_ctx = zmq.Context()
-        self._cmd_socket = self._cmd_ctx.socket(zmq.PUSH)
-        self._cmd_socket.setsockopt(zmq.LINGER, 0)
-        self._cmd_socket.connect(f"tcp://{self._zmq_host}:{ZMQ_REQ_PORT}")
-        logger.info(f"LiveDataSource: ZMQ PUSH → tcp://{self._zmq_host}:{ZMQ_REQ_PORT}")
+        self._cmd_socket = None
+        self._connect_cmd_socket()
 
         # Start ZMQ subscriber thread
         self._running = True
@@ -165,6 +172,23 @@ class LiveDataSource:
 
     # ── EA Command Channel (ZMQ PUSH → bridge PULL 5558 → EA TCP) ──
 
+    def _connect_cmd_socket(self):
+        """ZMQ PUSH 5558 parancscsatorna (újra)létrehozása biztonságos paraméterekkel."""
+        if self._cmd_socket is not None:
+            try:
+                self._cmd_socket.close(linger=0)
+            except Exception:
+                pass
+            self._cmd_socket = None
+        sock = self._cmd_ctx.socket(zmq.PUSH)
+        sock.setsockopt(zmq.LINGER, 0)
+        sock.setsockopt(zmq.SNDHWM, 50)
+        sock.setsockopt(zmq.RECONNECT_IVL, 500)
+        sock.setsockopt(zmq.RECONNECT_IVL_MAX, 3000)
+        sock.connect(f"tcp://{self._zmq_host}:{ZMQ_REQ_PORT}")
+        self._cmd_socket = sock
+        logger.info(f"LiveDataSource: ZMQ PUSH → tcp://{self._zmq_host}:{ZMQ_REQ_PORT}")
+
     def send_command(self, cmd: str) -> bool:
         """Parancs küldése az EA-nak: panel → ZMQ PUSH 5558 → bridge → TCP → EA.
 
@@ -184,15 +208,65 @@ class LiveDataSource:
           MODIFY_POS_SL|ticket|sl
           MODIFY_POS_TP|ticket|tp
 
-        Non-blocking (PUSH), nem vár választ. A bridge async továbbítja + \\n-t ad hozzá.
+        Non-blocking (PUSH), nem vár választ. Hiba esetén 1x automatikusan újracsatlakozik és újraküldi.
         """
-        try:
-            self._cmd_socket.send_string(cmd, zmq.DONTWAIT)
-            logger.info(f"LiveDataSource: → EA: {cmd}")
-            return True
-        except Exception as e:
-            logger.error(f"LiveDataSource: send_command({cmd}) error: {e}")
-            return False
+        with self._cmd_lock:
+            try:
+                if self._cmd_socket is None:
+                    self._connect_cmd_socket()
+                self._cmd_socket.send_string(cmd, zmq.DONTWAIT)
+                self._last_cmd_ok = True
+                self._cmd_fail_count = 0
+                self._last_cmd_error = ""
+                self._last_cmd_ts = time.time()
+                logger.info(f"LiveDataSource: → EA: {cmd}")
+                return True
+            except Exception as first_err:
+                logger.warning(
+                    f"LiveDataSource: send_command({cmd}) első hiba: {first_err} — ZMQ 5558 újracsatlakozás..."
+                )
+                try:
+                    self._connect_cmd_socket()
+                    self._cmd_socket.send_string(cmd, zmq.DONTWAIT)
+                    self._last_cmd_ok = True
+                    self._cmd_fail_count = 0
+                    self._last_cmd_error = ""
+                    self._last_cmd_ts = time.time()
+                    logger.info(f"LiveDataSource: → EA (retry OK): {cmd}")
+                    return True
+                except Exception as e:
+                    self._last_cmd_ok = False
+                    self._cmd_fail_count += 1
+                    self._last_cmd_error = str(e)
+                    logger.error(f"LiveDataSource: send_command({cmd}) error: {e}")
+                    return False
+
+    @property
+    def cmd_channel_ok(self) -> bool:
+        return self._last_cmd_ok and self._cmd_fail_count == 0
+
+    def get_mt5_trade_alert(self, max_age_sec: float = 35.0) -> dict | None:
+        """Friss MT5 bróker elutasítás beolvasása (pl. [Market closed], [AutoTrading disabled])."""
+        now = time.time()
+        if now - self._mt5_alert_last_check >= 1.0:
+            self._mt5_alert_last_check = now
+            try:
+                st = os.stat(MT5_ALERT_FILE)
+                if st.st_mtime != self._mt5_alert_mtime:
+                    self._mt5_alert_mtime = st.st_mtime
+                    with open(MT5_ALERT_FILE, "r", encoding="utf-8") as f:
+                        self._mt5_alert_data = json.load(f)
+            except FileNotFoundError:
+                self._mt5_alert_data = None
+                self._mt5_alert_mtime = 0.0
+            except Exception:
+                pass
+        data = self._mt5_alert_data
+        if not isinstance(data, dict):
+            return None
+        if now - float(data.get("ts", 0.0)) <= max_age_sec:
+            return data
+        return None
 
     # ── ZMQ Subscriber Thread ──
 
@@ -654,9 +728,10 @@ class LiveDataSource:
     def fire_buy(self, params) -> int:
         """FIRE BUY — direct market entry EURUSD-re és Admiralsra, bracket entry IC Markets US500/XAUUSD-re."""
         lot = self.ea_params.lot_size
+        b_val = params.get("bracket_pts", 0.0) if isinstance(params, dict) else 0.0
         force_instant = False
         try:
-            force_instant = float(bracket_pts) < 0.0
+            force_instant = float(b_val) < 0.0
         except (ValueError, TypeError):
             force_instant = False
         if force_instant or self.is_direct_market_execution():
@@ -665,7 +740,6 @@ class LiveDataSource:
             logger.info(f"LiveDataSource: fire_buy() DIRECT MARKET BUY ({self.current_symbol}, broker={self.current_broker}) sent={sent}")
             return 1 if sent else 0
 
-        b_val = params.get("bracket_pts", 0.0) if isinstance(params, dict) else 0.0
         try:
             bracket_dist = float(b_val)
         except (ValueError, TypeError):
@@ -682,9 +756,10 @@ class LiveDataSource:
     def fire_sell(self, params) -> int:
         """FIRE SELL — direct market entry EURUSD-re és Admiralsra, bracket entry IC Markets US500/XAUUSD-re."""
         lot = self.ea_params.lot_size
+        b_val = params.get("bracket_pts", 0.0) if isinstance(params, dict) else 0.0
         force_instant = False
         try:
-            force_instant = float(bracket_pts) < 0.0
+            force_instant = float(b_val) < 0.0
         except (ValueError, TypeError):
             force_instant = False
         if force_instant or self.is_direct_market_execution():
@@ -693,7 +768,6 @@ class LiveDataSource:
             logger.info(f"LiveDataSource: fire_sell() DIRECT MARKET SELL ({self.current_symbol}, broker={self.current_broker}) sent={sent}")
             return 1 if sent else 0
 
-        b_val = params.get("bracket_pts", 0.0) if isinstance(params, dict) else 0.0
         try:
             bracket_dist = float(b_val)
         except (ValueError, TypeError):
@@ -904,4 +978,17 @@ class LiveDataSource:
 
     def shutdown(self):
         self._running = False
+        with self._cmd_lock:
+            if self._cmd_socket is not None:
+                try:
+                    self._cmd_socket.close(linger=0)
+                except Exception:
+                    pass
+                self._cmd_socket = None
+            if self._cmd_ctx is not None:
+                try:
+                    self._cmd_ctx.term()
+                except Exception:
+                    pass
+                self._cmd_ctx = None
         logger.info("LiveDataSource: shutting down ZMQ thread")

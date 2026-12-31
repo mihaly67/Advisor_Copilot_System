@@ -49,10 +49,10 @@ PARAM_NAMES: tuple[str, ...] = (
     "trail_patience",
 )
 PARAM_BOUNDS: Dict[str, Tuple[float, float]] = {
-    "target_units": (1.0, 5.0),
-    "trap_units": (0.0, 2.0),
-    "same_pend_units": (0.0, 2.0),
-    "dist_atr_mult": (0.65, 2.20),
+    "target_units": (1.0, 10.0),
+    "trap_units": (0.0, 4.0),
+    "same_pend_units": (0.0, 6.0),
+    "dist_atr_mult": (0.10, 8.00),
     "trail_patience": (0.25, 0.90),
 }
 

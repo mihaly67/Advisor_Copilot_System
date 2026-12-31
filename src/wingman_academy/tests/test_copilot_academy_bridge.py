@@ -386,6 +386,26 @@ class TestCopilotAcademyBridge(unittest.TestCase):
                 self.assertEqual(dummy.last_smc_ctx["consensus_3way_votes"], 3)
                 self.assertEqual(dummy.last_smc_ctx["c4_path_dir"], -1)
 
+    def test_07_smc_bias_respects_strong_structure_over_fade_head(self):
+        # Strongly bearish 5m/15m/1h structure (st_score <= -0.08) + LONG fade ML head -> smc_bias MUST be NEUTRAL (never BULLISH)
+        res = _make_sample_res("AGREE_BUY", tcn_pl=0.56, smc_pl=0.56)
+        res["smc"]["struct_rows"] = [
+            {"name": "1m/5m", "p_long": 0.25},
+            {"name": "15m", "p_long": 0.25},
+            {"name": "1h", "p_long": 0.30},
+        ]
+        res["self_guard"] = {"window_n": 36, "min_hit": 0.48, "summary": "🛡️ +1p Őrszem: test"}
+        _, live = build_copilot_bridge_payloads(res, "BTCUSD", now_ts=1798565000.0)
+        self.assertEqual(live["smc_bias"], "NEUTRAL")
+        self.assertEqual(live["polars_pred"]["signal"], "LONG")
+        self.assertIn("self_guard", live)
+        self.assertIn("Őrszem", live["self_guard"]["summary"])
+
+        # Same strongly bearish structure + bearish fade head -> BEARISH
+        res["smc"]["dir_4"] = -1
+        _, live_b = build_copilot_bridge_payloads(res, "BTCUSD", now_ts=1798565000.0)
+        self.assertEqual(live_b["smc_bias"], "BEARISH")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

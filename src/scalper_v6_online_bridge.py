@@ -61,6 +61,7 @@ TCP_HOST = '0.0.0.0'
 TCP_PORT = 5556          # Merkava EA InpDomBridgePort
 ZMQ_PORT = 5557          # HUD SUB port
 ZMQ_MODIFY_PORT = 5558   # Chart → Bridge REQ/REP (pending order modify)
+CMD_HEARTBEAT_PATH = f'/tmp/bridge_cmd_heartbeat_{str(INSTRUMENT).upper()}.json'
 RING_BUFFER_SIZE = 250   # bar ring buffer (100+ rolling window a regime-hez)
 LONG_THR = 0.45          # fix threshold (XAUUSD 2min küszöbanalízis: 0.45 optimális)
 SHORT_THR = 0.45         # fix threshold (XAUUSD 2min küszöbanalízis: 0.45 optimális)
@@ -78,14 +79,28 @@ HISTORY_INIT_PATH = os.environ.get(
 # MT5_TZ_OFFSET az instrument_config-ból jön (jelenleg mindkét instrument-nél 1 óra).
 
 
+_stdout_lock = threading.Lock()
+_stdout_depth = 0
+_stdout_orig = None
+
+
 @contextlib.contextmanager
 def suppress_stdout():
-    old = sys.stdout
-    sys.stdout = io.StringIO()
+    """Thread-safe, ref-counted stdout suppression — prevents permanent StringIO hijack."""
+    global _stdout_depth, _stdout_orig
+    with _stdout_lock:
+        if _stdout_depth == 0:
+            _stdout_orig = sys.stdout
+            sys.stdout = io.StringIO()
+        _stdout_depth += 1
     try:
         yield
     finally:
-        sys.stdout = old
+        with _stdout_lock:
+            _stdout_depth -= 1
+            if _stdout_depth == 0 and _stdout_orig is not None:
+                sys.stdout = _stdout_orig
+                _stdout_orig = None
 
 
 class DollarBarAggregator:
@@ -783,47 +798,107 @@ class ModifyOrderServer(threading.Thread):
     Aszinkron: a chart nem vár választ (PUSH non-blocking).
     """
 
-    def __init__(self, tcp_server, port=ZMQ_MODIFY_PORT):
+    def __init__(self, tcp_server, port=ZMQ_MODIFY_PORT, heartbeat_path=None):
         super().__init__(daemon=True)
         self.tcp_server = tcp_server
         self.port = port
+        self.heartbeat_path = heartbeat_path or CMD_HEARTBEAT_PATH
         self.running = False
         self.ctx = None
         self.pull_socket = None
+        self._cmds_forwarded = 0
+        self._last_cmd_ts = 0.0
+        self._last_cmd_ok = None
+
+    def _write_heartbeat(self, last_cmd_ok=None, source="bind"):
+        """Atomikusan frissíti a 5558-as parancsszerver életjelét."""
+        if last_cmd_ok is not None:
+            self._last_cmd_ok = bool(last_cmd_ok)
+        payload = {
+            "ts": time.time(),
+            "pid": os.getpid(),
+            "port": self.port,
+            "ea_connected": bool(
+                self.tcp_server is not None
+                and getattr(self.tcp_server, "client_socket", None) is not None
+            ),
+            "cmds_forwarded": self._cmds_forwarded,
+            "last_cmd_ts": self._last_cmd_ts,
+            "last_cmd_ok": self._last_cmd_ok,
+            "source": source,
+        }
+        tmp_path = f"{self.heartbeat_path}.tmp"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmp_path, self.heartbeat_path)
+        except Exception as e:
+            print(f"[Bridge] ⚠️ cmd heartbeat írási hiba: {e}", flush=True)
+
+    def _handle_command(self, req: str):
+        """Egy beérkező parancs kezelése.
+        A WATCHDOG_PING szigorúan belső életjel-próba — SOHA nem megy az MT5 EA felé!
+        """
+        if req.strip().startswith("WATCHDOG_PING"):
+            self._write_heartbeat(source="watchdog_ping")
+            return False
+
+        if not self.tcp_server or not self.tcp_server.running:
+            self._write_heartbeat(last_cmd_ok=False, source="cmd")
+            return False
+
+        sent = self.tcp_server.send_to_ea(req)
+        self._cmds_forwarded += 1
+        self._last_cmd_ts = time.time()
+        self._write_heartbeat(last_cmd_ok=bool(sent), source="cmd")
+        if sent:
+            print(f"[Bridge] 📤 → EA: {req} [ts={time.time():.3f}]", flush=True)
+        else:
+            print(f"[Bridge] ⚠️ send_to_ea returned False for cmd: {req} (client_socket={self.tcp_server.client_socket is not None})", flush=True)
+        return bool(sent)
 
     def run(self):
         self.running = True
-        self.ctx = zmq.Context()
-        self.pull_socket = self.ctx.socket(zmq.PULL)
-        self.pull_socket.bind(f'tcp://127.0.0.1:{self.port}')
-        self.pull_socket.RCVTIMEO = 1000  # 1s timeout → periodic running check
-        print(f"[Bridge] ✅ ModifyOrderServer (PULL) figyel: tcp://127.0.0.1:{self.port}", flush=True)
-
         while self.running:
             try:
-                req = self.pull_socket.recv_string()
-            except zmq.Again:
-                continue  # timeout — check self.running
+                self.ctx = zmq.Context()
+                self.pull_socket = self.ctx.socket(zmq.PULL)
+                self.pull_socket.setsockopt(zmq.LINGER, 0)
+                self.pull_socket.bind(f'tcp://127.0.0.1:{self.port}')
+                self.pull_socket.RCVTIMEO = 1000  # 1s timeout → periodic running check
+                print(f"[Bridge] ✅ ModifyOrderServer (PULL) figyel: tcp://127.0.0.1:{self.port}", flush=True)
+                self._write_heartbeat(source="bind")
+
+                while self.running:
+                    try:
+                        req = self.pull_socket.recv_string()
+                    except zmq.Again:
+                        continue  # timeout — check self.running
+                    except zmq.ZMQError as e:
+                        print(f"[Bridge] ⚠️ ModifyOrderServer recv error: {e} — újracsatlakozás 1s múlva", flush=True)
+                        break
+
+                    self._handle_command(req)
             except zmq.ZMQError as e:
-                print(f"[Bridge] ⚠️ ModifyOrderServer recv error: {e}", flush=True)
-                break
+                print(f"[Bridge] ⚠️ ModifyOrderServer bind/socket error: {e} — újrapróbálás 1s múlva", flush=True)
+            except Exception as e:
+                print(f"[Bridge] ⚠️ ModifyOrderServer váratlan hiba: {e} — újrapróbálás 1s múlva", flush=True)
+            finally:
+                if self.pull_socket:
+                    try:
+                        self.pull_socket.close(linger=0)
+                    except Exception:
+                        pass
+                    self.pull_socket = None
+                if self.ctx:
+                    try:
+                        self.ctx.term()
+                    except Exception:
+                        pass
+                    self.ctx = None
 
-            if not self.tcp_server or not self.tcp_server.running:
-                continue
-
-            # Minden parancsot továbbítunk az EA-nak a TCP socket-en
-            sent = self.tcp_server.send_to_ea(req)
-            if sent:
-                print(f"[Bridge] 📤 → EA: {req} [ts={time.time():.3f}]", flush=True)
-            else:
-                print(f"[Bridge] ⚠️ send_to_ea returned False for cmd: {req} (client_socket={self.tcp_server.client_socket is not None})", flush=True)
-
-        if self.pull_socket:
-            try: self.pull_socket.close()
-            except: pass
-        if self.ctx:
-            try: self.ctx.term()
-            except: pass
+            if self.running:
+                time.sleep(1.0)
 
     def stop(self):
         self.running = False

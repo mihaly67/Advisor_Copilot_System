@@ -18,6 +18,18 @@ from typing import Any
 from btc_fa_lgbm_mcts_chain.btc_l1_recon_intel_fa_lgbm_mcts import BtcReconIntelSnapshot
 
 
+def _resolve_cap(cfg: Any, field: str, default: int = 10) -> int:
+    """0 vagy <=0 => korlátlan (999), pozitív egész => pontos felhasználói korlát."""
+    if cfg is None:
+        return default
+    raw = getattr(cfg, field, default)
+    try:
+        v = default if raw is None else int(raw)
+    except (TypeError, ValueError):
+        v = default
+    return 999 if v <= 0 else max(1, v)
+
+
 def _organic_jitter(base: float, frac: float, *keys: float) -> float:
     """
     Determinisztikus, pszeudo-véletlen organikus eltolás azonos bot-ujjlenyomat (metronóm időzítés
@@ -189,6 +201,8 @@ class BtcSpearheadUnit:
         cmds: list[tuple[str, str]] = []
         self.last_block_reason = ""
         self._update_deception_radar(sigint, now_ts)
+        _fp_sp = mcts_plan.get("fortress") or {}
+        _fp_sp_on = bool(_fp_sp.get("active"))
         entry_mode = str(getattr(cfg, "entry_mode", "hybrid")).lower()
         if entry_mode == "pending_only":
             self.last_block_reason = "ENTRY_MODE_PENDING_ONLY"
@@ -251,13 +265,13 @@ class BtcSpearheadUnit:
             eff_dir != 0 and eff_dir == strike_wave_dir and pressure_level >= 1
         )
         is_slow_pb_strike = bool(eff_dir != 0 and eff_dir == slow_pb_dir)
+        max_pos_cfg_top = _resolve_cap(cfg, "max_pos", 10)
         if eff_dir == 0 and blitz_trend_dir != 0 and (not intel.hmm_shock_against):
             b_side = "BUY" if blitz_trend_dir > 0 else "SELL"
             b_same = [p for p in intel.live_positions if p.get("type") == b_side]
-            b_prot = [p for p in b_same if int(p.get("ticket", 0) or 0) in prot_set]
             b_same_pl = sum(float(p.get("pnl_usd", 0.0) or 0.0) for p in b_same)
             if len(b_same) == 0 or (
-                len(b_prot) >= 1 and len(b_same) < 5 and b_same_pl >= 0.30
+                len(b_same) < max_pos_cfg_top and b_same_pl >= -0.35
             ):
                 eff_dir = blitz_trend_dir
                 is_blitz_strike = True
@@ -270,12 +284,9 @@ class BtcSpearheadUnit:
         ):
             p_side = "BUY" if strike_wave_dir > 0 else "SELL"
             p_same = [p for p in intel.live_positions if p.get("type") == p_side]
-            p_prot = [p for p in p_same if int(p.get("ticket", 0) or 0) in prot_set]
             p_same_pl = sum(float(p.get("pnl_usd", 0.0) or 0.0) for p in p_same)
-            if (
-                len(p_same) == 0
-                or (len(p_same) == 1 and p_same_pl >= 0.18)
-                or (len(p_prot) >= 1 and len(p_same) < 5 and p_same_pl >= 0.30)
+            if len(p_same) == 0 or (
+                len(p_same) < max_pos_cfg_top and p_same_pl >= -0.35
             ):
                 eff_dir = strike_wave_dir
                 is_pressure_strike = True
@@ -289,8 +300,12 @@ class BtcSpearheadUnit:
             r_opp_pl = intel.sell_pl if raid_dir > 0 else intel.buy_pl
             if (
                 len(intel.live_positions) == 0
-                or (1 <= len(r_same) < 5 and r_same_pl >= 0.30)
-                or (len(r_same) < 3 and r_opp_pl <= -0.80 and r_same_pl >= -0.15)
+                or (1 <= len(r_same) < max_pos_cfg_top and r_same_pl >= -0.35)
+                or (
+                    len(r_same) < max_pos_cfg_top
+                    and r_opp_pl <= -0.80
+                    and r_same_pl >= -0.35
+                )
             ):
                 eff_dir = raid_dir
                 is_raid_strike = True
@@ -299,16 +314,15 @@ class BtcSpearheadUnit:
         if eff_dir == 0 and slow_pb_dir != 0 and (not intel.hmm_shock_against):
             s_side = "BUY" if slow_pb_dir > 0 else "SELL"
             s_same = [p for p in intel.live_positions if p.get("type") == s_side]
-            s_prot = [p for p in s_same if int(p.get("ticket", 0) or 0) in prot_set]
             s_same_pl = sum(float(p.get("pnl_usd", 0.0) or 0.0) for p in s_same)
             if len(intel.live_positions) == 0 or (
-                len(s_prot) >= 1 and len(s_same) < 5 and s_same_pl >= 0.40
+                len(s_same) < max_pos_cfg_top and s_same_pl >= -0.35
             ):
                 eff_dir = slow_pb_dir
                 is_slow_pb_strike = True
         if (
             eff_dir == 0
-            and len(intel.live_positions) == 0
+            and len(intel.live_positions) < max_pos_cfg_top
             and austerlitz_dir != 0
             and sig_fresh
             and (short_lead * austerlitz_dir >= 0.20 or obi5 * austerlitz_dir >= 0.28)
@@ -532,9 +546,21 @@ class BtcSpearheadUnit:
                     and last_hard_cut_ts > 0.0
                 ):
                     since_hc = now_ts - float(last_hard_cut_ts)
-                    if eff_dir == int(last_hard_cut_dir or 0) and since_hc < 45.0:
+                    _hc_cd_s = 75.0 if _fp_sp_on else 45.0
+                    if eff_dir == int(last_hard_cut_dir or 0) and since_hc < _hc_cd_s:
                         allow_open = False
                         self.last_block_reason = "HARD_CUT_COOLDOWN"
+                if (
+                    allow_open
+                    and _fp_sp_on
+                    and intel.pilot_n == 0
+                    and (not is_pilot_support)
+                    and eff_dir != 0
+                    and (intel.r_15s * eff_dir) <= -max(15.0, 0.32 * intel.atr_m1)
+                    and (intel.r_1m * eff_dir) <= -max(25.0, 0.50 * intel.atr_m1)
+                ):
+                    allow_open = False
+                    self.last_block_reason = "POKER_FAST_FLIP_VETO"
                 box_pos = float(intel.vec34[0])
                 mtf_drift = float(intel.vec34[11])
                 if is_blitz_strike:
@@ -776,114 +802,29 @@ class BtcSpearheadUnit:
                 same_side_pl = sum(
                     float(p.get("pnl_usd", 0.0) or 0.0) for p in same_side_pos
                 )
-                max_pos_cfg = min(24, max(1, int(getattr(cfg, "max_pos", 10) or 10)))
-                side_pos_cap = max(5, min(12, max_pos_cfg // 2))
+                max_pos_cfg = _resolve_cap(cfg, "max_pos", 10)
+                side_pos_cap = max_pos_cfg
                 if len(same_side_pos) >= 1:
-                    # SZIGORÚ Kockázatmentes Piramis + Védett Gyors Többhullámos Sorozat:
-                    # - Pre-BE W2 csak erős pressure_level + >=+$0.18 zöld + >=0.35*ATR előrehaladás + nem-ellenes TCN mellett
-                    # - Post-BE (prot_same >= 1) gyors többhullámos sorozat W2..W{side_pos_cap}
-                    # - Wave 3+ BE-SL nélkül TILTOTT!
-                    prot_same = [
-                        p
-                        for p in same_side_pos
-                        if int(p.get("ticket", 0) or 0) in prot_set
-                    ]
-                    unprot_pls = [
-                        float(p.get("pnl_usd", 0.0) or 0.0)
-                        for p in same_side_pos
-                        if int(p.get("ticket", 0) or 0) not in prot_set
-                    ]
-                    min_unprot_pl = min(unprot_pls, default=0.50)
-                    cur_bot_same_chk = sum(
-                        1 for p in intel.bot_pos if p.get("type") == side_chk
-                    )
-                    ref_px_w = intel.ask if eff_dir > 0 else intel.bid
-                    nn_fresh_w = bool(nn_ob and nn_ob.get("nn_fresh"))
-                    nn_e180_w = (
-                        (float(nn_ob.get("nn_edge_180s", 0.0) or 0.0) * eff_dir)
-                        if nn_fresh_w
-                        else 0.0
-                    )
-                    fav_adv_ok = True
-                    if is_pressure_strike and len(prot_same) == 0:
-                        req_w_gap = max(2.0 * intel.spread, 0.35 * intel.atr_m1, 18.0)
-                        fav_adv_ok = all(
-                            ((ref_px_w - float(p.get("price", 0.0) or 0.0)) * eff_dir)
-                            >= req_w_gap
-                            for p in same_side_pos
-                        )
+                    # Szabad többhullámos éles belépés: nem blokkolja a NEED_BE_SL_SHIELD,
+                    # csak a felhasználói side_pos_cap és a mély mínuszba átlagolás elleni -0.50$ védőfék.
                     if is_pilot_support:
-                        if cur_bot_same_chk < 2:
-                            if (
-                                len(same_side_pos) >= side_pos_cap
-                                or intel.pilot_pnl_usd < -0.35
-                                or same_side_pl < -0.35
-                            ):
-                                allow_open = False
-                        elif cur_bot_same_chk == 2:
-                            if len(same_side_pos) >= side_pos_cap or (
-                                len(prot_same) < 1 and same_side_pl < 0.25
-                            ):
-                                allow_open = False
-                        else:
-                            if (
-                                len(prot_same) < 1
-                                or len(same_side_pos) >= side_pos_cap
-                                or same_side_pl < 0.30
-                                or min_unprot_pl < 0.15
-                            ):
-                                allow_open = False
-                    elif is_pressure_strike and len(same_side_pos) == 1:
-                        be_ok_w2 = (
-                            len(prot_same) >= 1
-                            and same_side_pl >= 0.30
-                            and min_unprot_pl >= 0.05
-                        )
-                        pre_be_w2 = (
-                            bool(getattr(cfg, "allow_pre_be_w2", False))
-                            and nn_fresh_w
-                            and intel.atr_m1 < 85.0
-                            and same_side_pl >= 0.18
-                            and min_unprot_pl >= 0.18
-                            and fav_adv_ok
-                            and nn_e180_w >= 0.18
-                        )
-                        if not (be_ok_w2 or pre_be_w2):
-                            allow_open = False
-                            self.last_block_reason = (
-                                "NEED_BE_SL_SHIELD"
-                                if len(prot_same) == 0
-                                else "LOW_SIDE_PL"
-                            )
-                    elif is_pressure_strike and 2 <= len(same_side_pos) < side_pos_cap:
                         if (
-                            len(prot_same) < len(same_side_pos)
-                            or same_side_pl < 0.30
-                            or min_unprot_pl < 0.05
+                            len(same_side_pos) >= side_pos_cap
+                            or intel.pilot_pnl_usd < -0.50
+                            or same_side_pl < -0.50
                         ):
                             allow_open = False
                             self.last_block_reason = (
-                                "NEED_BE_SL_SHIELD"
-                                if len(prot_same) < len(same_side_pos)
+                                "SIDE_POS_CAP"
+                                if len(same_side_pos) >= side_pos_cap
                                 else "LOW_SIDE_PL"
                             )
-                    elif (
-                        len(prot_same)
-                        < (len(same_side_pos) if len(same_side_pos) >= 2 else 1)
-                        or len(same_side_pos) >= side_pos_cap
-                        or same_side_pl < 0.30
-                        or min_unprot_pl < 0.15
-                    ):
+                    elif len(same_side_pos) >= side_pos_cap:
                         allow_open = False
-                        _need_prot = (
-                            len(same_side_pos) if len(same_side_pos) >= 2 else 1
-                        )
-                        if len(prot_same) < _need_prot:
-                            self.last_block_reason = "NEED_BE_SL_SHIELD"
-                        elif len(same_side_pos) >= side_pos_cap:
-                            self.last_block_reason = "SIDE_POS_CAP"
-                        else:
-                            self.last_block_reason = "LOW_SIDE_PL"
+                        self.last_block_reason = "SIDE_POS_CAP"
+                    elif same_side_pl < -0.50:
+                        allow_open = False
+                        self.last_block_reason = "LOW_SIDE_PL"
                     if (
                         allow_open
                         and len(same_side_pos) >= 1
@@ -1003,13 +944,15 @@ class BtcSpearheadUnit:
                     )
                     or (
                         is_pilot_support
-                        and (not (
-                            is_kentaur_sp
-                            and cur_bot_pilot < 2
-                            and intel.smc_dir != -eff_dir
-                            and intel.tcn_dir != -eff_dir
-                            and intel.pilot_pnl_usd >= -0.25
-                        ))
+                        and (
+                            not (
+                                is_kentaur_sp
+                                and cur_bot_pilot < 2
+                                and intel.smc_dir != -eff_dir
+                                and intel.tcn_dir != -eff_dir
+                                and intel.pilot_pnl_usd >= -0.25
+                            )
+                        )
                         and (intel.composite_score * eff_dir) < 0.08
                         and (not sig_confirms)
                         and nn_e180_chk < 0.08
@@ -1223,8 +1166,8 @@ class BtcSpearheadUnit:
                                 self.last_block_reason = (
                                     "PYR_TRAP" if pyr_trap else "NN_REV"
                                 )
-                max_pos_cfg_o = min(24, max(1, int(getattr(cfg, "max_pos", 10) or 10)))
-                side_pos_cap_o = max(5, min(12, max_pos_cfg_o // 2))
+                max_pos_cfg_o = _resolve_cap(cfg, "max_pos", 10)
+                side_pos_cap_o = max_pos_cfg_o
                 if not allow_open:
                     has_near = False
                 else:
@@ -1248,37 +1191,7 @@ class BtcSpearheadUnit:
                         for p in _gap_pool
                         if p.get("type") == side
                     )
-                if is_blitz_strike or is_raid_strike or is_pressure_strike:
-                    max_bot_side = min(
-                        side_pos_cap_o,
-                        max(
-                            1,
-                            int(
-                                round(
-                                    float(
-                                        cmd_out.get(
-                                            "target_units", float(side_pos_cap_o)
-                                        )
-                                    )
-                                )
-                            ),
-                        ),
-                    )
-                    if max_pos_cfg_o > 10:
-                        max_bot_side = side_pos_cap_o
-                elif is_pilot_support:
-                    max_bot_side = (
-                        2
-                        if is_kentaur_sp
-                        else min(
-                            3,
-                            max(2, int(round(float(cmd_out.get("target_units", 3.0))))),
-                        )
-                    )
-                else:
-                    max_bot_side = min(
-                        2, max(1, int(round(float(cmd_out.get("target_units", 2.0)))))
-                    )
+                max_bot_side = 2 if is_kentaur_sp else side_pos_cap_o
                 cur_bot_side = sum(1 for p in intel.bot_pos if p.get("type") == side)
                 deception_blk = self._is_deception_blocked(
                     eff_dir, blitz_trend_dir, now_ts
@@ -1290,7 +1203,29 @@ class BtcSpearheadUnit:
                     and cur_bot_side < max_bot_side
                     and same_open_cnt < side_pos_cap_o
                 ):
-                    lot = round(max(0.01, float(intel.lot_unit)), 2)
+                    _fp_sp = mcts_plan.get("fortress") or {}
+                    _fp_el = (
+                        float(_fp_sp.get("entry_lot", 0.0) or 0.0)
+                        if _fp_sp.get("active")
+                        else 0.0
+                    )
+                    _l_min_sp = max(
+                        0.01,
+                        float(
+                            getattr(cfg, "lot_min", intel.lot_unit) or intel.lot_unit
+                        ),
+                    )
+                    _l_max_sp = max(
+                        _l_min_sp,
+                        float(
+                            getattr(cfg, "lot_max", intel.lot_unit) or intel.lot_unit
+                        ),
+                    )
+                    lot = (
+                        round(min(_l_max_sp, max(_l_min_sp, _fp_el)), 2)
+                        if _fp_el > 0.0
+                        else round(max(0.01, float(intel.lot_unit)), 2)
+                    )
                     op = "MARKET_BUY" if side == "BUY" else "MARKET_SELL"
                     if is_pressure_strike and same_open_cnt >= 1:
                         tag = f"STRIKE_WAVE_W{same_open_cnt + 1}"
@@ -1424,7 +1359,29 @@ class BtcSpearheadUnit:
                     abs(ref_px_j - float(p.get("price", 0.0))) < min_gap_j
                     for p in same_pos
                 ):
-                    lot_j = round(max(0.01, float(intel.lot_unit)), 2)
+                    _fp_j = mcts_plan.get("fortress") or {}
+                    _fp_elj = (
+                        float(_fp_j.get("entry_lot", 0.0) or 0.0)
+                        if _fp_j.get("active")
+                        else 0.0
+                    )
+                    _l_min_j = max(
+                        0.01,
+                        float(
+                            getattr(cfg, "lot_min", intel.lot_unit) or intel.lot_unit
+                        ),
+                    )
+                    _l_max_j = max(
+                        _l_min_j,
+                        float(
+                            getattr(cfg, "lot_max", intel.lot_unit) or intel.lot_unit
+                        ),
+                    )
+                    lot_j = (
+                        round(min(_l_max_j, max(_l_min_j, _fp_elj)), 2)
+                        if _fp_elj > 0.0
+                        else round(max(0.01, float(intel.lot_unit)), 2)
+                    )
                     op_j = "MARKET_BUY" if j_dir > 0 else "MARKET_SELL"
                     cmds.append(("CHANCELLORSVILLE_JACKSON", f"{op_j}|{lot_j:.2f}"))
                     self.last_block_reason = "OK:CHANCELLORSVILLE_JACKSON"
@@ -1470,7 +1427,25 @@ class BtcSpearheadUnit:
                 and abs(intel.r_15s) <= 0.85 * intel.atr_m1
                 and not self._is_deception_blocked(p0_dir, blitz_trend_dir, now_ts)
             ):
-                lot_p = round(max(0.01, float(intel.lot_unit)), 2)
+                _fp_p = mcts_plan.get("fortress") or {}
+                _fp_elp = (
+                    float(_fp_p.get("entry_lot", 0.0) or 0.0)
+                    if _fp_p.get("active")
+                    else 0.0
+                )
+                _l_min_p = max(
+                    0.01,
+                    float(getattr(cfg, "lot_min", intel.lot_unit) or intel.lot_unit),
+                )
+                _l_max_p = max(
+                    _l_min_p,
+                    float(getattr(cfg, "lot_max", intel.lot_unit) or intel.lot_unit),
+                )
+                lot_p = (
+                    round(min(_l_max_p, max(_l_min_p, _fp_elp)), 2)
+                    if _fp_elp > 0.0
+                    else round(max(0.01, float(intel.lot_unit)), 2)
+                )
                 op_p = "MARKET_BUY" if p0_dir > 0 else "MARKET_SELL"
                 cmds.append(("STALEMATE_PUSH", f"{op_p}|{lot_p:.2f}"))
                 self.last_block_reason = "OK:STALEMATE_PUSH"
@@ -1494,7 +1469,9 @@ class BtcAmbushPendingUnit:
         self.last_block_reason: str = ""
 
     @staticmethod
-    def _is_l5_bait(o: dict[str, Any]) -> bool:
+    def _is_l5_bait(o: dict[str, Any], fortress_active: bool = False) -> bool:
+        if fortress_active:
+            return False
         return float(o.get("lot", 0.01) or 0.01) >= 0.029
 
     def plan_commands(
@@ -1506,9 +1483,15 @@ class BtcAmbushPendingUnit:
         now_ts: float,
         sigint: dict[str, Any] | None = None,
         be_protected_tks: set[int] | None = None,
+        last_hard_cut_ts: float = 0.0,
+        last_hard_cut_dir: int = 0,
     ) -> list[tuple[str, str]]:
         cmds: list[tuple[str, str]] = []
         self.last_block_reason = ""
+        _fp = mcts_plan.get("fortress") or {}
+        _fortress_active = bool(_fp.get("active"))
+        _sticky_pb = bool(_fp.get("active") and _fp.get("sticky_pullback"))
+        _extreme_shk = bool(_fp.get("extreme_shock", False))
         blitz_trend_dir = int(cmd_out.get("blitz_trend_dir", 0) or 0)
         prot_set = set(be_protected_tks or set())
         for o in intel.live_pendings:
@@ -1517,6 +1500,60 @@ class BtcAmbushPendingUnit:
                 self.first_seen_ts[tk] = now_ts
 
         canceled_tks: set[int] = set()
+        # 1.0) Túl messzire rekedt SAJÁT bot pendingek automatikus törlése (kézi pendingeket soha nem bántja!)
+        if float(getattr(cfg, "pend_dist_min", 0.0) or 0.0) <= 120.0:
+            _far_lim = max(4.5 * intel.atr_m1, 200.0)
+            _mid_fp = 0.5 * (intel.bid + intel.ask)
+            _far_n = 0
+            for _of in intel.live_pendings:
+                _tkf = int(_of.get("ticket", 0) or 0)
+                if _tkf <= 0 or _tkf in canceled_tks:
+                    continue
+                if _tkf not in intel.copilot_pending_tickets:
+                    continue
+                _pxf = float(_of.get("price", 0.0) or 0.0)
+                if _pxf > 0.0 and abs(_pxf - _mid_fp) > _far_lim:
+                    if (now_ts - self.cancel_cooldown_by_tk.get(_tkf, 0.0)) >= 4.0:
+                        cmds.append(("FAR_PEND_CLEAN", f"CANCEL|{_tkf}"))
+                        canceled_tks.add(_tkf)
+                        self.cancel_cooldown_by_tk[_tkf] = now_ts
+                        self.last_clean_ts = now_ts
+                        _far_n += 1
+                        if _far_n >= 4:
+                            break
+        # 1a) Pókermester rossz-irányú dobás utáni azonos oldali LIMIT takarítás (75s, kézi szent!)
+        if (
+            _fortress_active
+            and intel.pilot_n == 0
+            and last_hard_cut_dir != 0
+            and last_hard_cut_ts > 0.0
+            and (now_ts - float(last_hard_cut_ts)) < 75.0
+        ):
+            _dead_kind = "BUY_LIMIT" if int(last_hard_cut_dir) > 0 else "SELL_LIMIT"
+            _fc_cnt = 0
+            for o in intel.live_pendings:
+                if _fc_cnt >= 2:
+                    break
+                tk = int(o.get("ticket", 0) or 0)
+                if tk <= 0 or tk in canceled_tks:
+                    continue
+                if str(o.get("order_kind", "")).upper() != _dead_kind:
+                    continue
+                is_managed = (
+                    (tk in intel.copilot_pending_tickets)
+                    if getattr(intel, "has_pend_whitelist", True)
+                    else (not intel.wingman_mode)
+                )
+                if not is_managed:
+                    continue
+                if (now_ts - self.cancel_cooldown_by_tk.get(tk, 0.0)) < 5.0:
+                    continue
+                cmds.append(("POKER_FOLD_CLEAN", f"CANCEL|{tk}"))
+                canceled_tks.add(tk)
+                self.cancel_cooldown_by_tk[tk] = now_ts
+                self.last_clean_ts = now_ts
+                _fc_cnt += 1
+
         # 1b) BLITZ_TREND_CLEAN + High-Vol/Hold/Evac passzív LIMIT takarítás
         pb_id_a = int(cmd_out.get("playbook_id", 0) or 0)
         high_vol_or_trend_clean = bool(
@@ -1531,12 +1568,28 @@ class BtcAmbushPendingUnit:
                 else ("BUY_LIMIT" if blitz_trend_dir < 0 else "")
             )
             for o in intel.live_pendings:
-                if self._is_l5_bait(o):
+                if self._is_l5_bait(o, _fortress_active):
                     continue
                 tk = int(o.get("ticket", 0) or 0)
                 ok = str(o.get("order_kind", "")).upper()
                 if not ok.endswith("_LIMIT"):
                     continue
+                if _sticky_pb and (not _extreme_shk):
+                    _keep_kind = (
+                        ("BUY_LIMIT" if intel.pilot_dir > 0 else "SELL_LIMIT")
+                        if (intel.pilot_n > 0 and intel.pilot_dir != 0)
+                        else (
+                            "BUY_LIMIT"
+                            if intel.buy_lots > intel.sell_lots + 1e-6
+                            else (
+                                "SELL_LIMIT"
+                                if intel.sell_lots > intel.buy_lots + 1e-6
+                                else ""
+                            )
+                        )
+                    )
+                    if _keep_kind and ok == _keep_kind:
+                        continue
                 if (
                     blitz_trend_dir != 0
                     and ok != opp_kind
@@ -1559,7 +1612,11 @@ class BtcAmbushPendingUnit:
                         break
 
         # 1) MCTS DEFCON visszavonás: KIZÁRÓLAG azonos oldali bot pendingek törlése (ellenoldali csapdát SOHA!)
-        if mcts_plan.get("cancel_same_pends") and (now_ts - self.last_clean_ts) >= 2.0:
+        if (
+            mcts_plan.get("cancel_same_pends")
+            and (not (_sticky_pb and (not _extreme_shk)))
+            and (now_ts - self.last_clean_ts) >= 2.0
+        ):
             dom_dir = (
                 1
                 if intel.buy_lots > intel.sell_lots + 1e-6
@@ -1573,7 +1630,7 @@ class BtcAmbushPendingUnit:
             want_prefix = "BUY" if ref_dir > 0 else ("SELL" if ref_dir < 0 else "")
             if want_prefix or intel.hmm_shock_against:
                 for o in intel.live_pendings:
-                    if self._is_l5_bait(o):
+                    if self._is_l5_bait(o, _fortress_active):
                         continue
                     tk = int(o.get("ticket", 0) or 0)
                     ok = str(o.get("order_kind", "")).upper()
@@ -1620,9 +1677,13 @@ class BtcAmbushPendingUnit:
             0.95 * intel.atr_m1,
             28.0 + 2.0 * abs(intel.cur_v) * rtt_eff,
         )
-        if (now_ts - self.last_pull_ts) >= 1.8 and abs(intel.cur_v) >= trig_v_shock:
+        if (
+            (not (_sticky_pb and (not _extreme_shk)))
+            and (now_ts - self.last_pull_ts) >= 1.8
+            and abs(intel.cur_v) >= trig_v_shock
+        ):
             for o in intel.live_pendings:
-                if self._is_l5_bait(o):
+                if self._is_l5_bait(o, _fortress_active):
                     continue
                 tk = int(o.get("ticket", 0) or 0)
                 if tk in canceled_tks:
@@ -1671,7 +1732,7 @@ class BtcAmbushPendingUnit:
             has_pw_f = bool(getattr(intel, "has_pend_whitelist", True))
             pilot_pends_f: list[tuple[float, int, float]] = []
             for o in intel.live_pendings:
-                if self._is_l5_bait(o):
+                if self._is_l5_bait(o, _fortress_active):
                     continue
                 tk = int(o.get("ticket", 0) or 0)
                 if tk <= 0 or tk in canceled_tks:
@@ -1689,13 +1750,21 @@ class BtcAmbushPendingUnit:
                 cur_d_f = (intel.bid - opx) if p_dir_f > 0 else (opx - intel.ask)
                 pilot_pends_f.append((cur_d_f, tk, opx))
             pilot_pends_f.sort(key=lambda x: x[0])
-            d_base_f = max(2.5 * intel.spread, 0.55 * intel.atr_m1, 22.0)
-            d_step_f = max(2.0 * intel.spread, 0.45 * intel.atr_m1, 20.0)
-            min_delta_f = max(8.0, 0.20 * intel.atr_m1)
-            follow_slack = max(12.0, 0.28 * intel.atr_m1)
-            tight_thresh = max(1.8 * intel.spread, 0.32 * intel.atr_m1, 14.0)
+            _pend_base_cfg = float(mcts_plan.get("pend_base_dist", 0.0) or 0.0)
+            _pend_step_cfg = float(mcts_plan.get("pend_step_dist", 0.0) or 0.0)
+            d_base_f = (
+                _pend_base_cfg
+                if _pend_base_cfg > 0.0
+                else max(1.05 * intel.spread, 2.0)
+            )
+            d_step_f = (
+                _pend_step_cfg if _pend_step_cfg > 0.0 else max(0.5 * intel.spread, 2.0)
+            )
+            min_delta_f = max(2.0, min(0.35 * d_step_f, 0.20 * intel.atr_m1))
+            follow_slack = max(4.0, min(0.60 * d_step_f, 0.28 * intel.atr_m1))
+            tight_thresh = max(1.05 * intel.spread, 0.45 * d_base_f)
             vel_adv_thr = max(8.0, 0.22 * intel.atr_m1)
-            min_col_m = max(1.4 * intel.spread, 10.0)
+            min_col_m = max(1.0, min(0.45 * d_step_f, max(1.0 * intel.spread, 2.0)))
             mod_used_pxs: list[float] = []
             mod_cnt_f = 0
             for slot_idx, (cur_d_f, tk, opx) in enumerate(pilot_pends_f):
@@ -1712,8 +1781,13 @@ class BtcAmbushPendingUnit:
                 tag_f = ""
                 if cur_d_f > d_t + follow_slack:
                     tag_f = "PILOT_PEND_FOLLOW"
-                elif cur_d_f < tight_thresh and (
-                    (intel.cur_v * p_dir_f) <= -vel_adv_thr or intel.hmm_shock_against
+                elif (
+                    (not (_sticky_pb and (not _extreme_shk)))
+                    and cur_d_f < tight_thresh
+                    and (
+                        (intel.cur_v * p_dir_f) <= -vel_adv_thr
+                        or intel.hmm_shock_against
+                    )
                 ):
                     tag_f = "PILOT_PEND_ADJUST"
                 if not tag_f:
@@ -1736,14 +1810,25 @@ class BtcAmbushPendingUnit:
         #     Csak a bot saját pendingjei (tk in intel.copilot_pending_tickets) mozgathatók
         #     a REARGUARD_TRAIL / PILOT_PEND_FOLLOW / AMBUSH_PULL blokkokban.
 
-        # 3) Távoli/árva bot pending takarítás (üres mezőnél >60s & >=1.85 ATR; nyitott pozíció mellett >120s & >=max(2.25 ATR, $95))
+        # 3) Távoli/árva bot pending takarítás (szabad széles létrát nem töröl ki!)
+        _p_base_cl = float(mcts_plan.get("pend_base_dist", 0.0) or 0.0) or max(
+            1.05 * intel.spread, 2.0
+        )
+        _p_step_cl = float(mcts_plan.get("pend_step_dist", 0.0) or 0.0) or max(
+            0.5 * intel.spread, 2.0
+        )
+        _ladder_span_cl = (
+            _p_base_cl
+            + (max(4, int(getattr(cfg, "pend_rings", 4) or 4)) + 2) * _p_step_cl
+        )
+        _clean_idle_dist = max(4.0 * intel.atr_m1, _ladder_span_cl)
         if (
             (not cmds)
             and len(intel.live_positions) == 0
             and (now_ts - self.last_clean_ts) >= 3.0
         ):
             for o in intel.live_pendings:
-                if self._is_l5_bait(o):
+                if self._is_l5_bait(o, _fortress_active):
                     continue
                 tk = int(o.get("ticket", 0) or 0)
                 is_managed = (
@@ -1757,7 +1842,7 @@ class BtcAmbushPendingUnit:
                     continue
                 opx = float(o.get("price", 0.0) or 0.0)
                 age = now_ts - self.first_seen_ts.get(tk, now_ts)
-                if age >= 60.0 and abs(opx - intel.mid) >= 1.85 * intel.atr_m1:
+                if age >= 60.0 and abs(opx - intel.mid) >= _clean_idle_dist:
                     cmds.append(("AMBUSH_CLEAN", f"CANCEL|{tk}"))
                     self.cancel_cooldown_by_tk[tk] = now_ts
                     self.last_clean_ts = now_ts
@@ -1767,9 +1852,9 @@ class BtcAmbushPendingUnit:
             and len(intel.live_positions) > 0
             and (now_ts - self.last_clean_ts) >= 3.0
         ):
-            stale_dist = max(2.25 * intel.atr_m1, 95.0)
+            stale_dist = max(4.0 * intel.atr_m1, _ladder_span_cl)
             for o in intel.live_pendings:
-                if self._is_l5_bait(o):
+                if self._is_l5_bait(o, _fortress_active):
                     continue
                 tk = int(o.get("ticket", 0) or 0)
                 is_managed = (
@@ -1796,31 +1881,17 @@ class BtcAmbushPendingUnit:
                     self.last_clean_ts = now_ts
                     break
 
-        # 3b) Túlzsúfolt bot limit pending vágása (pressure oldalon max press_pend_cap, egyébként max 3/oldal; legtávolabbi törlése)
-        max_pend_cfg_a = min(24, max(1, int(getattr(cfg, "max_pend", 10) or 10)))
-        press_pend_cap = max(5, min(10, max_pend_cfg_a // 2))
+        # 3b) Túlzsúfolt bot limit pending vágása (szigorúan a felhasználó max_pend korlátját követi, nincs mesterséges 3/10 vágás!)
+        max_pend_cfg_a = _resolve_cap(cfg, "max_pend", 10)
         strike_wave_dir_a = int(cmd_out.get("strike_wave_dir", 0) or 0)
         pressure_level_a = int(cmd_out.get("pressure_level", 0) or 0)
         if (not cmds) and (now_ts - self.last_clean_ts) >= 3.0:
             for side_kind in ("BUY_LIMIT", "SELL_LIMIT"):
-                side_dir_k = 1 if side_kind.startswith("BUY") else -1
-                if intel.pilot_n > 0 and intel.pilot_dir == side_dir_k:
-                    _p_cap_1to1 = min(max_pend_cfg_a, max(1, int(intel.pilot_n)))
-                    side_cap = (
-                        max(press_pend_cap, _p_cap_1to1)
-                        if (pressure_level_a >= 1 and strike_wave_dir_a == side_dir_k)
-                        else _p_cap_1to1
-                    )
-                else:
-                    side_cap = (
-                        press_pend_cap
-                        if (pressure_level_a >= 1 and strike_wave_dir_a == side_dir_k)
-                        else 3
-                    )
+                side_cap = max_pend_cfg_a
                 side_pends = [
                     o
                     for o in intel.live_pendings
-                    if (not self._is_l5_bait(o))
+                    if (not self._is_l5_bait(o, _fortress_active))
                     and int(o.get("ticket", 0) or 0) not in canceled_tks
                     and (
                         now_ts
@@ -1859,9 +1930,11 @@ class BtcAmbushPendingUnit:
                     self.last_clean_ts = now_ts
                     break
 
-        # 4) Új azonos oldali lesállások (same_traps) kihelyezése + Leuthen ferde fal-koncentráció + organikus anti-ujjlenyomat időzítés
+        # 4) Új azonos oldali lesállások (same_traps) kihelyezése — szabad pending szám, távolság és lépésköz!
         entry_mode = str(getattr(cfg, "entry_mode", "hybrid")).lower()
-        allow_auto_traps = bool(getattr(cfg, "enable_auto_passive_traps", False))
+        allow_auto_traps = bool(
+            getattr(cfg, "enable_auto_passive_traps", False)
+        ) or bool(getattr(cfg, "btc_wingman_autonomous", False))
         raid_dir_a = int(cmd_out.get("raid_dir", 0) or 0)
         base_place_cd = (
             1.5 if pressure_level_a >= 1 else (2.0 if raid_dir_a != 0 else 3.0)
@@ -1877,15 +1950,15 @@ class BtcAmbushPendingUnit:
             and (intel.pilot_n > 0 or pb_id_a not in (0, 5))
             and (now_ts - self.last_place_ts) >= place_cd
         ):
-            min_col = max(1.5 * intel.spread, 0.30 * intel.atr_m1, 12.0)
+            pend_step_d = float(mcts_plan.get("pend_step_dist", 0.0) or 0.0) or max(
+                0.5 * intel.spread, 2.0
+            )
+            min_col = max(1.0, min(0.45 * pend_step_d, max(1.0 * intel.spread, 2.0)))
             sig_fresh = bool(sigint and sigint.get("fresh"))
             max_place = (
-                2
-                if (
-                    pressure_level_a >= 1
-                    or (intel.pilot_n > 0 and intel.pilot_dir != 0)
-                )
-                else 1
+                min(6, max(2, int(_fp.get("pb_rings", 3) or 3)), max_pend_cfg_a)
+                if _sticky_pb
+                else min(4, max(2, max_pend_cfg_a))
             )
             placed_pxs: list[float] = []
             for okind, px, lot in mcts_plan.get("same_traps", []) or []:
@@ -1912,10 +1985,7 @@ class BtcAmbushPendingUnit:
                     1 for p in same_open if int(p.get("ticket", 0) or 0) in prot_set
                 )
                 is_press_side = pressure_level_a >= 1 and strike_wave_dir_a == s_dir
-                if intel.pilot_n > 0 and s_dir == intel.pilot_dir:
-                    min_p_dist = max(2.2 * intel.spread, 0.50 * intel.atr_m1, 20.0)
-                else:
-                    min_p_dist = max(0.75 * intel.atr_m1, 28.0)
+                min_p_dist = max(1.05 * intel.spread, 2.0)
                 if (
                     len(same_open) >= 1
                     and prot_same_n == 0
@@ -2028,10 +2098,35 @@ class BtcFlankDefenseUnit:
                 intel.bot_pos, key=lambda p: float(p.get("pnl_usd", 0.0) or 0.0)
             )
 
-            # Először: véletlenül betöltött L5 csali gyors vágása
+            # Először: véletlenül betöltött L5 csali gyors vágása (Fortress/Pókermester 0.03-0.05 lot valós tét — TILOS csaliként levágni!)
+            _fp_fl_cut = mcts_plan.get("fortress") or {}
+            _fp_active_cut = bool(_fp_fl_cut.get("active"))
+            user_sl_001 = abs(float(getattr(cfg, "sl_per_001", 0.0) or 0.0))
+            abandon_early_on = bool(getattr(cfg, "abandon_early_enabled", True))
+            # 0a) Felhasználói panel SL (SL ($/.01) > 0) — KIZÁRÓLAG bot lábakon!
+            if user_sl_001 > 0.0 and (not cmds):
+                for p in sorted_bot:
+                    tk_i = int(p.get("ticket", 0) or 0)
+                    if (
+                        tk_i <= 0
+                        or tk_i not in bot_set
+                        or (now_ts - self.closed_cooldown.get(tk_i, 0.0)) < 12.0
+                    ):
+                        continue
+                    lot_u = max(0.01, float(p.get("lot", 0.01) or 0.01))
+                    eff_pnl_u = float(p.get("pnl_usd", 0.0) or 0.0)
+                    leg_dir_u = 1 if str(p.get("type", "")).upper() == "BUY" else -1
+                    if eff_pnl_u <= -(user_sl_001 * (lot_u / 0.01)):
+                        cmds.append(("PANEL_IND_SL", f"CLOSE_POS|{tk_i}"))
+                        self.closed_cooldown[tk_i] = now_ts
+                        self.last_prune_ts = now_ts
+                        self.last_hard_cut_ts = now_ts
+                        self.last_hard_cut_dir = int(leg_dir_u)
+                        break
+
             bait_cut_cnt = 0
             for p in sorted_bot:
-                if bait_cut_cnt >= 2:
+                if _fp_active_cut or (not abandon_early_on) or cmds or bait_cut_cnt >= 2:
                     break
                 tk_i = int(p.get("ticket", 0) or 0)
                 if (
@@ -2071,7 +2166,7 @@ class BtcFlankDefenseUnit:
                     bait_cut_cnt += 1
 
             # Másodszor: SACRIFICE_DETACHED ("Véráldozat / Állóháborús vérzés")
-            if not cmds:
+            if (not cmds) and abandon_early_on and (not (_fp_active_cut and user_sl_001 > 0.0)):
                 sac_cnt = 0
                 for p in sorted_bot:
                     if sac_cnt >= 2:
@@ -2086,7 +2181,10 @@ class BtcFlankDefenseUnit:
                     eff_pnl = float(p.get("pnl_usd", 0.0) or 0.0)
                     entry_px = float(p.get("price", 0.0) or 0.0)
                     lot = max(0.01, float(p.get("lot", 0.01) or 0.01))
-                    if lot >= 0.029 or entry_px <= 0.0:
+                    if ((not _fp_active_cut) and lot >= 0.029) or entry_px <= 0.0:
+                        continue
+                    age_s = now_ts - float(self.first_seen_by_tk.get(tk_i, now_ts))
+                    if _fp_active_cut and age_s < 15.0:
                         continue
                     lot_sc_s = lot / 0.01
                     one_atr_s = max(0.15, lot * intel.atr_m1)
@@ -2155,8 +2253,7 @@ class BtcFlankDefenseUnit:
                 and intel.pilot_pnl_usd > 0.0
                 and (intel.r_15s * intel.pilot_dir) >= max(8.0, 0.18 * intel.atr_m1)
                 and (
-                    intel.smc_dir == intel.pilot_dir
-                    or intel.tcn_dir == intel.pilot_dir
+                    intel.smc_dir == intel.pilot_dir or intel.tcn_dir == intel.pilot_dir
                 )
             ):
                 for p in sorted_bot:
@@ -2172,7 +2269,10 @@ class BtcFlankDefenseUnit:
                         continue
                     eff_pnl = float(p.get("pnl_usd", 0.0) or 0.0)
                     lot = max(0.01, float(p.get("lot", 0.01) or 0.01))
-                    if lot >= 0.029:
+                    if (not _fp_active_cut) and lot >= 0.029:
+                        continue
+                    age_hc = now_ts - float(self.first_seen_by_tk.get(tk_i, now_ts))
+                    if _fp_active_cut and age_hc < 15.0:
                         continue
                     lot_sc_k = lot / 0.01
                     one_atr_k = max(0.15, lot * intel.atr_m1)
@@ -2186,7 +2286,7 @@ class BtcFlankDefenseUnit:
                         break
 
             # Harmadszor: HARD_COUNTER_CUT (ATR-arányos strukturális vágás + farokkockázat-padló)
-            if not cmds:
+            if (not cmds) and abandon_early_on and (not (_fp_active_cut and user_sl_001 > 0.0)):
                 cut_cnt = 0
                 for p in sorted_bot:
                     if cut_cnt >= 2:
@@ -2200,7 +2300,10 @@ class BtcFlankDefenseUnit:
                         continue
                     eff_pnl = float(p.get("pnl_usd", 0.0) or 0.0)
                     lot = max(0.01, float(p.get("lot", 0.01) or 0.01))
-                    if lot >= 0.029:
+                    if (not _fp_active_cut) and lot >= 0.029:
+                        continue
+                    age_hc = now_ts - float(self.first_seen_by_tk.get(tk_i, now_ts))
+                    if _fp_active_cut and age_hc < 15.0:
                         continue
                     leg_dir = 1 if str(p.get("type", "")).upper() == "BUY" else -1
                     lot_sc = lot / 0.01
@@ -2277,8 +2380,30 @@ class BtcFlankDefenseUnit:
                         eff_pnl <= cut_thr_abs
                         and ((not is_rec_c) or eff_pnl <= -2.60 * lot_sc)
                     )
-                    if doa_cut_ok or macro_cut_ok or abs_cut_ok:
-                        cmds.append(("HARD_COUNTER_CUT", f"CLOSE_POS|{tk_i}"))
+                    poker_fold_ok = False
+                    if _fp_active_cut and user_sl_001 <= 0.0:
+                        fp_cut_leg = max(
+                            0.85,
+                            min(
+                                1.80, float(_fp_fl_cut.get("cut_per_leg", 1.20) or 1.20)
+                            ),
+                        )
+                        fast_against = bool(
+                            (intel.r_15s * leg_dir) <= -max(8.0, 0.16 * intel.atr_m1)
+                            or (intel.r_1m * leg_dir) <= -max(18.0, 0.35 * intel.atr_m1)
+                            or (intel.composite_score * leg_dir) <= -0.14
+                        )
+                        poker_fold_ok = bool(
+                            (eff_pnl <= -fp_cut_leg and (not is_rec_c) and fast_against)
+                            or (eff_pnl <= -max(1.80, 1.50 * fp_cut_leg))
+                        )
+                    if poker_fold_ok or doa_cut_ok or macro_cut_ok or abs_cut_ok:
+                        cut_tag = (
+                            "POKER_FOLD_BAD_HAND"
+                            if poker_fold_ok
+                            else "HARD_COUNTER_CUT"
+                        )
+                        cmds.append((cut_tag, f"CLOSE_POS|{tk_i}"))
                         self.closed_cooldown[tk_i] = now_ts
                         self.last_prune_ts = now_ts
                         self.last_hard_cut_ts = now_ts
@@ -2307,14 +2432,25 @@ class BtcFlankDefenseUnit:
 
         # 2) Ellenoldali csapdák és DEFCON 2 STOP pajzs
         entry_mode = str(getattr(cfg, "entry_mode", "hybrid")).lower()
+        max_pend_cfg_f = _resolve_cap(cfg, "max_pend", 10)
+        _fp_fl = mcts_plan.get("fortress") or {}
+        _fp_rg = (
+            float(_fp_fl.get("rg_dist", 0.0) or 0.0) if _fp_fl.get("active") else 0.0
+        )
+        _p_base_f = float(mcts_plan.get("pend_base_dist", 0.0) or 0.0) or max(
+            1.05 * intel.spread, 2.0
+        )
+        _p_step_f = float(mcts_plan.get("pend_step_dist", 0.0) or 0.0) or max(
+            0.5 * intel.spread, 2.0
+        )
         if entry_mode != "instant_only" and (now_ts - self.last_trap_ts) >= 2.5:
-            min_col = max(1.6 * intel.spread, 0.35 * intel.atr_m1, 14.0)
+            min_col = max(1.0, min(0.45 * _p_step_f, max(1.0 * intel.spread, 2.0)))
             placed = False
 
             # v6.5 Automatikus Szárnysegéd: 1:1 Hátvéd védekező pending-létra (REARGUARD_SHIELD / TRAIL / TRIM)
             if intel.pilot_n > 0 and intel.pilot_dir != 0:
                 rg_kind = "SELL_STOP" if intel.pilot_dir > 0 else "BUY_STOP"
-                want_rg = min(3, max(1, int(intel.pilot_n)))
+                want_rg = min(max_pend_cfg_f, max(1, int(intel.pilot_n)))
                 has_pw_rg = bool(getattr(intel, "has_pend_whitelist", True))
                 bot_rgs: list[tuple[float, int, float]] = []
                 for o in intel.live_pendings:
@@ -2344,9 +2480,13 @@ class BtcFlankDefenseUnit:
                     max(2.00 * intel.atr_m1, 80.0),
                     max(2.60 * intel.atr_m1, 110.0),
                 ]
-                rg_base = max(1.9 * intel.atr_m1, 75.0)
-                rg_step = max(0.55 * intel.atr_m1, 22.0)
-                min_col_rg = max(2.0 * intel.spread, 18.0)
+                rg_base = (
+                    _fp_rg
+                    if _fp_rg > 0.0
+                    else max(1.05 * intel.spread, _p_base_f * 1.15)
+                )
+                rg_step = max(1.0, _p_step_f)
+                min_col_rg = max(1.0, min(0.45 * rg_step, max(1.0 * intel.spread, 2.0)))
 
                 if len(bot_rgs) < want_rg:
                     rg_lot = round(max(0.01, float(intel.lot_unit)), 2)
@@ -2360,6 +2500,12 @@ class BtcFlankDefenseUnit:
                             if is_kentaur_rg
                             else (rg_base + k_rg * rg_step)
                         )
+                        if (
+                            (not is_kentaur_rg)
+                            and float(getattr(cfg, "pend_dist_min", 0.0) or 0.0) <= 120.0
+                        ):
+                            _max_rg_cap = max(5.0 * intel.atr_m1, 220.0, _fp_rg)
+                            dist_k = min(dist_k, _max_rg_cap)
                         px_k = round(
                             (intel.bid - dist_k)
                             if rg_kind == "SELL_STOP"
@@ -2402,7 +2548,9 @@ class BtcFlankDefenseUnit:
                             if (now_ts - self.closed_cooldown.get(-otk, 0.0)) < 6.0:
                                 continue
                             target_k = (
-                                kentaur_rg_dists[min(slot_rg, len(kentaur_rg_dists) - 1)]
+                                kentaur_rg_dists[
+                                    min(slot_rg, len(kentaur_rg_dists) - 1)
+                                ]
                                 if is_kentaur_rg
                                 else (rg_base + slot_rg * rg_step)
                             )
@@ -2446,7 +2594,11 @@ class BtcFlankDefenseUnit:
                     placed = True
                 else:
                     # Nyertes rajtaütés mögött a távoli fedező STOP követi az árat, ha > max(3.6*ATR, $240) lemaradt
-                    trail_lag = max(3.6 * intel.atr_m1, 240.0)
+                    trail_lag = (
+                        max(1.2 * intel.atr_m1, 0.35 * _fp_rg)
+                        if _fp_rg > 0.0
+                        else max(3.6 * intel.atr_m1, 240.0)
+                    )
                     for o in same_stops:
                         otk = int(o.get("ticket", 0) or 0)
                         if otk <= 0:
@@ -2475,7 +2627,9 @@ class BtcFlankDefenseUnit:
                                 placed = True
                                 break
 
-            allow_auto_traps = bool(getattr(cfg, "enable_auto_passive_traps", False))
+            allow_auto_traps = bool(
+                getattr(cfg, "enable_auto_passive_traps", False)
+            ) or bool(getattr(cfg, "btc_wingman_autonomous", False))
             if (not placed) and (intel.pilot_n > 0 or allow_auto_traps):
                 blitz_trend_dir = int(cmd_out.get("blitz_trend_dir", 0) or 0)
                 for okind, px, lot in mcts_plan.get("counter_traps", []) or []:
@@ -2789,9 +2943,13 @@ class BtcHarvestTrailUnit:
                 if sl_cmds_cnt >= max_sl_cmds:
                     break
 
-        # 0b) Véletlenül betöltött L5_BAIT (>=0.029 lot) gyors profitmentése (+$0.35+)
+        # 0b) Véletlenül betöltött L5_BAIT (>=0.029 lot) gyors profitmentése (+$0.35+) — Fortress/Pókermester 0.03-0.05 lot valós tét!
+        _fp_hv = mcts_plan.get("fortress") or {}
+        _fp_hv_on = bool(_fp_hv.get("active"))
+        _er_hv = float(_fp_hv.get("er_5m", getattr(intel, "mh_eff_30m", 0.30)) or 0.30)
         if (
             (not cmds)
+            and (not _fp_hv_on)
             and auto_close
             and spread_ok_close
             and (now_ts - self.last_close_ts) >= 2.0
@@ -2804,6 +2962,93 @@ class BtcHarvestTrailUnit:
                 eff_pnl = verified_by_tk.get(tk)
                 if lot_b >= 0.029 and eff_pnl is not None and eff_pnl >= 0.35:
                     cmds.append(("BAIT_FILL_EXIT", f"CLOSE_POS|{tk}"))
+                    closed_tks.add(tk)
+                    self.last_close_ts = now_ts
+                    break
+
+        # 0b2) Pókermester Anti-Kapzsiság & Anti-Rémült-Cent aratás + felhasználói panel TP (CSAK bot pozíciókon, kézi szent!)
+        user_tp_001 = float(getattr(cfg, "tp_per_001", 0.0) or 0.0)
+        if (
+            user_tp_001 > 0.0
+            and spread_ok_close
+            and (now_ts - self.last_close_ts) >= 2.0
+        ):
+            for p in intel.bot_pos:
+                tk = int(p.get("ticket", 0) or 0)
+                if tk <= 0:
+                    continue
+                if (
+                    getattr(intel, "has_bot_whitelist", True)
+                    and tk not in intel.bot_opened_tickets
+                ):
+                    continue
+                eff_pnl = verified_by_tk.get(tk)
+                lot = max(0.01, float(p.get("lot", 0.01) or 0.01))
+                if eff_pnl is not None and eff_pnl >= user_tp_001 * (lot / 0.01):
+                    cmds = [
+                        (t, c)
+                        for (t, c) in cmds
+                        if not (c.startswith(f"MODIFY_POS_SL|{tk}|"))
+                    ]
+                    cmds.append(("PANEL_IND_TP", f"CLOSE_POS|{tk}"))
+                    closed_tks.add(tk)
+                    self.last_close_ts = now_ts
+                    break
+
+        if (
+            (not cmds)
+            and _fp_hv_on
+            and auto_close
+            and spread_ok_close
+            and (now_ts - self.last_close_ts) >= 2.5
+        ):
+            for p in intel.bot_pos:
+                tk = int(p.get("ticket", 0) or 0)
+                if tk <= 0:
+                    continue
+                if (
+                    getattr(intel, "has_bot_whitelist", True)
+                    and tk not in intel.bot_opened_tickets
+                ):
+                    continue
+                eff_pnl = verified_by_tk.get(tk)
+                if eff_pnl is None:
+                    continue
+                pk = float(self.peak_pnl_by_tk.get(tk, eff_pnl))
+                lot = max(0.01, float(p.get("lot", 0.01) or 0.01))
+                one_atr_u = max(0.15, lot * intel.atr_m1)
+                leg_dir = 1 if str(p.get("type", "")).upper() == "BUY" else -1
+                penny_floor = max(0.45, 3.0 * intel.spread * lot)
+                strong_runner_alive = bool(
+                    _er_hv >= 0.32
+                    and (intel.r_15s * leg_dir) >= 0.0
+                    and (intel.composite_score * leg_dir) >= 0.05
+                )
+                mom_stalling = bool(
+                    _er_hv < 0.28
+                    or (intel.r_15s * leg_dir) <= -max(6.0, 0.14 * intel.atr_m1)
+                    or (intel.composite_score * leg_dir) <= -0.05
+                    or bool(_fp_hv.get("tqc_harvest_signal"))
+                )
+                if (
+                    pk >= max(1.50, 1.80 * one_atr_u)
+                    and eff_pnl >= penny_floor
+                    and (
+                        eff_pnl <= 0.68 * pk
+                        or (intel.r_15s * leg_dir) <= -max(12.0, 0.25 * intel.atr_m1)
+                    )
+                ):
+                    cmds.append(("POKER_RUNNER_LOCK", f"CLOSE_POS|{tk}"))
+                    closed_tks.add(tk)
+                    self.last_close_ts = now_ts
+                    break
+                if (
+                    (not strong_runner_alive)
+                    and mom_stalling
+                    and eff_pnl >= max(0.55, penny_floor, 0.70 * one_atr_u)
+                    and (eff_pnl <= 0.75 * pk or pk >= max(0.75, 0.90 * one_atr_u))
+                ):
+                    cmds.append(("POKER_BANK_CHIPS", f"CLOSE_POS|{tk}"))
                     closed_tks.add(tk)
                     self.last_close_ts = now_ts
                     break
@@ -2888,6 +3133,14 @@ class BtcHarvestTrailUnit:
                 if intel.bot_opened_tickets and tk not in intel.bot_opened_tickets:
                     continue
                 leg_dir = 1 if str(p.get("type", "")).upper() == "BUY" else -1
+                if _fp_hv_on:
+                    _sr_hw = bool(
+                        _er_hv >= 0.32
+                        and (intel.r_15s * leg_dir) >= 0.0
+                        and (intel.composite_score * leg_dir) >= 0.05
+                    )
+                    if _sr_hw and eff_pnl < max(0.65, 3.5 * intel.spread * lot):
+                        continue
                 if (blitz_trend_dir != 0 and leg_dir == blitz_trend_dir) or (
                     raid_dir_h != 0 and leg_dir == raid_dir_h
                 ):
@@ -2906,6 +3159,14 @@ class BtcHarvestTrailUnit:
                     continue
                 lot = max(0.01, float(p.get("lot", 0.01) or 0.01))
                 eff_pnl = verified_by_tk.get(tk)
+                if _fp_hv_on and eff_pnl is not None:
+                    _sr_hc = bool(
+                        _er_hv >= 0.32
+                        and (intel.r_15s * leg_dir) >= 0.0
+                        and (intel.composite_score * leg_dir) >= 0.05
+                    )
+                    if _sr_hc and eff_pnl < max(0.65, 3.5 * intel.spread * lot):
+                        continue
                 opp_pl_h = intel.sell_pl if leg_dir == 1 else intel.buy_pl
                 if (
                     both_sides
@@ -2954,6 +3215,14 @@ class BtcHarvestTrailUnit:
                 one_atr_u = max(0.15, lot * intel.atr_m1)
                 pk = self.peak_pnl_by_tk.get(tk, eff_pnl)
                 leg_dir = 1 if str(p.get("type", "")).upper() == "BUY" else -1
+                if _fp_hv_on:
+                    _sr_hw = bool(
+                        _er_hv >= 0.32
+                        and (intel.r_15s * leg_dir) >= 0.0
+                        and (intel.composite_score * leg_dir) >= 0.05
+                    )
+                    if _sr_hw and eff_pnl < max(0.65, 3.5 * intel.spread * lot):
+                        continue
                 if (blitz_trend_dir != 0 and leg_dir == blitz_trend_dir) or (
                     raid_dir_h != 0 and leg_dir == raid_dir_h
                 ):
@@ -3061,6 +3330,21 @@ class BtcL5BaitDecoyUnit:
         nn_ob: dict[str, Any] | None = None,
     ) -> list[tuple[str, str]]:
         cmds: list[tuple[str, str]] = []
+        if bool((mcts_plan.get("fortress") or {}).get("active")):
+            self.last_bait_arm_ts = 0.0
+            self.last_status = {
+                "active": False,
+                "ticket": 0,
+                "kind": "—",
+                "lot": 0.0,
+                "dist_usd": 0.0,
+                "dist_atr": 0.0,
+                "pulls": int(self.pulls_count),
+                "aborts": int(self.aborts_count),
+                "target_dir": 0,
+                "austerlitz_dir": 0,
+            }
+            return cmds
         entry_mode = str(getattr(cfg, "entry_mode", "hybrid")).lower()
         atr = max(12.0, float(intel.atr_m1))
         spr = max(0.5, float(intel.spread))
@@ -3232,7 +3516,7 @@ class BtcL5BaitDecoyUnit:
                 guard_cmds += 1
 
         # Ha nincs aktív L5 csali, helyezzünk ki 1-et az optimális 1.45–2.15 ATR zónába (bridge echo védő cooldownnal)
-        max_pend = min(24, max(1, int(getattr(cfg, "max_pend", 10) or 10)))
+        max_pend = _resolve_cap(cfg, "max_pend", 10)
         bait_cd = max(
             11.5, _organic_jitter(15.0, 0.18, self.last_place_ts, float(bait_dir))
         )
@@ -3328,7 +3612,7 @@ class BtcL5BaitDecoyUnit:
 
 
 class BtcHardSafetyGuard:
-    """Egyetlen vékony fizikai biztonsági kapu az L4 egységek kimenetén (konfigurálható max 24 Poz / Pending)."""
+    """Egyetlen vékony fizikai biztonsági kapu az L4 egységek kimenetén (0 = ∞ korlátlan)."""
 
     @staticmethod
     def filter(
@@ -3338,30 +3622,69 @@ class BtcHardSafetyGuard:
         inflight_pends: int = 0,
     ) -> tuple[list[str], list[str]]:
         entry_mode = str(getattr(cfg, "entry_mode", "hybrid")).lower()
-        max_pos = min(24, max(1, int(getattr(cfg, "max_pos", 10) or 10)))
-        max_pend = min(24, max(1, int(getattr(cfg, "max_pend", 10) or 10)))
-        if intel.pilot_n > 0:
-            max_pend = min(24, max(max_pend, 2 * intel.pilot_n + 2))
+        manual_exit_only = bool(getattr(cfg, "manual_exit_only", False))
+        max_pos = _resolve_cap(cfg, "max_pos", 10)
+        max_pend = _resolve_cap(cfg, "max_pend", 10)
         extreme_spread = intel.spread > max(45.0, 0.65 * intel.atr_m1)
 
         eff_pos = intel.pilot_n + intel.bot_n
         cur_pends = len(intel.live_pendings) + max(0, int(inflight_pends))
         new_pends_sent = 0
-        max_new_pends = (
-            1 if cur_pends >= (max_pend - 2) else (3 if max_pend >= 14 else 2)
-        )
+        max_new_pends = min(6, max(2, max_pend - cur_pends))
 
         approved: list[str] = []
         active_units: list[str] = []
         seen_cmds: set[str] = set()
+        canceled_or_closed_tks: set[str] = set()
+        modified_tks: set[tuple[str, str]] = set()
         new_mkt_sent = 0
 
         for unit_tag, cmd in tagged_cmds:
-            if len(approved) >= 5:
+            if len(approved) >= 10:
                 break
             if cmd in seen_cmds:
                 continue
-            op = cmd.split("|", 1)[0].upper()
+            parts = cmd.split("|")
+            op = parts[0].upper()
+            tk_key = parts[1] if len(parts) >= 2 else ""
+
+            if manual_exit_only and op in (
+                "CLOSE_POS",
+                "CEASE_FIRE",
+                "CLOSE_PROFIT",
+                "CLOSE_LOSSES",
+                "MODIFY_POS_SL",
+                "MODIFY_POS_TP",
+            ):
+                continue
+            if (
+                float(getattr(intel, "tot_pl", 0.0) or 0.0) < -0.50
+                and unit_tag
+                in (
+                    "POKER_BANK_CHIPS",
+                    "POKER_RUNNER_LOCK",
+                    "HARVEST_CLOSE",
+                    "HARVEST_WING",
+                    "GUERRILLA_LOOT_LOCK",
+                    "PEAK_OBEDIENCE_HARVEST",
+                    "SL_SHIELD_BE",
+                )
+                and op in ("CLOSE_POS", "MODIFY_POS_SL")
+            ):
+                continue
+
+            if (
+                op in ("CANCEL", "CLOSE_POS")
+                and tk_key
+                and tk_key in canceled_or_closed_tks
+            ):
+                continue
+            if (
+                op in ("MODIFY", "MODIFY_POS_SL")
+                and tk_key
+                and (tk_key in canceled_or_closed_tks or (op, tk_key) in modified_tks)
+            ):
+                continue
 
             is_open_mkt = op in ("MARKET_BUY", "MARKET_SELL")
             is_open_pend = op in ("BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP")
@@ -3386,6 +3709,10 @@ class BtcHardSafetyGuard:
 
             approved.append(cmd)
             seen_cmds.add(cmd)
+            if op in ("CANCEL", "CLOSE_POS") and tk_key:
+                canceled_or_closed_tks.add(tk_key)
+            elif op in ("MODIFY", "MODIFY_POS_SL") and tk_key:
+                modified_tks.add((op, tk_key))
             if unit_tag not in active_units:
                 active_units.append(unit_tag)
             if is_open_mkt:

@@ -195,6 +195,17 @@ class CopilotControlPanel(QMainWindow):
         self.btn_abandon_early.clicked.connect(self._on_abandon_early_toggled)
         h_ovr.addWidget(self.btn_abandon_early, 2)
 
+        self.btn_manual_exit_only = QPushButton("✋ Csak Pilóta Zár (NO-SL): KI")
+        self.btn_manual_exit_only.setCheckable(True)
+        self.btn_manual_exit_only.setFixedHeight(25)
+        self.btn_manual_exit_only.setToolTip(
+            "Bekapcsolva (BE): a robot SEMMIT nem zárhat le önmagától (se nyerőben, se vesztőben),\n"
+            "és Stop Loss / Take Profit módosítást sem tehet (NO-CLOSE + NO-SL).\n"
+            "100% pilóta-kilépés (a 💰 Kosár Zárás Most gomb ettől még kézileg működik)."
+        )
+        self.btn_manual_exit_only.clicked.connect(self._on_manual_exit_only_toggled)
+        h_ovr.addWidget(self.btn_manual_exit_only, 2)
+
         self.btn_wingman = QPushButton("🛡️ Szárnysegéd: BE")
         self.btn_wingman.setCheckable(True)
         self.btn_wingman.setFixedHeight(25)
@@ -314,18 +325,46 @@ class CopilotControlPanel(QMainWindow):
         for _b in (self.btn_wm_off, self.btn_wm_paper, self.btn_wm_exam, self.btn_wm_wingman):
             h_wm.addWidget(_b, 1)
 
-        self.btn_wm_radar = QPushButton("📡 Radar")
-        self.btn_wm_radar.setFixedHeight(24)
-        self.btn_wm_radar.setToolTip(
-            "Új Wingman Academy Radar Panel megnyitása (HMM v2.1 + TCN v3 + kauzális SMC + L2 DOM, csak olvasás)."
+        self.btn_wm_radar_v1 = QPushButton("📡 V1")
+        self.btn_wm_radar_v1.setFixedHeight(24)
+        self.btn_wm_radar_v1.setToolTip(
+            "V1 régi Advisor Radar (összehasonlításra: advisor_window.py, csak olvasás)."
         )
-        self.btn_wm_radar.setStyleSheet(
-            "QPushButton { background-color: #163042; color: #7dd3fc; border: 1px solid #0284c7; "
+        self.btn_wm_radar_v1.setStyleSheet(
+            "QPushButton { background-color: #262a30; color: #cbd5e1; border: 1px solid #64748b; "
             "border-radius: 4px; font-size: 10px; font-weight: bold; }"
-            "QPushButton:hover { background-color: #0369a1; color: #ffffff; }"
+            "QPushButton:hover { background-color: #334155; color: #ffffff; }"
         )
-        self.btn_wm_radar.clicked.connect(self._on_open_academy_radar)
-        h_wm.addWidget(self.btn_wm_radar, 1)
+        self.btn_wm_radar_v1.clicked.connect(self._on_open_radar_v1)
+
+        self.btn_wm_radar_v2 = QPushButton("📡 V2")
+        self.btn_wm_radar_v2.setFixedHeight(24)
+        self.btn_wm_radar_v2.setToolTip(
+            "V2 elmentett Academy / LGBM-PRO Radar archívum (összehasonlításra, csak olvasás)."
+        )
+        self.btn_wm_radar_v2.setStyleSheet(
+            "QPushButton { background-color: #232032; color: #c4b5fd; border: 1px solid #7c3aed; "
+            "border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { background-color: #5b21b6; color: #ffffff; }"
+        )
+        self.btn_wm_radar_v2.clicked.connect(self._on_open_radar_v2)
+
+        self.btn_wm_radar_v3 = QPushButton("📡 V3⭐")
+        self.btn_wm_radar_v3.setFixedHeight(24)
+        self.btn_wm_radar_v3.setToolTip(
+            "V3 Hibrid Radar (6-HMM + TRA-TCN L1:32 + Meta SMC 1-15m + L2 DOM, aktív híd, csak olvasás)."
+        )
+        self.btn_wm_radar_v3.setStyleSheet(
+            "QPushButton { background-color: #13363d; color: #67e8f9; border: 1.5px solid #06b6d4; "
+            "border-radius: 4px; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { background-color: #0891b2; color: #ffffff; }"
+        )
+        self.btn_wm_radar_v3.clicked.connect(self._on_open_radar_v3)
+        self.btn_wm_radar = self.btn_wm_radar_v3
+
+        h_wm.addWidget(self.btn_wm_radar_v1, 1)
+        h_wm.addWidget(self.btn_wm_radar_v2, 1)
+        h_wm.addWidget(self.btn_wm_radar_v3, 1)
 
         self.cmb_wm_shield = QComboBox()
         self.cmb_wm_shield.setFixedHeight(24)
@@ -420,6 +459,32 @@ class CopilotControlPanel(QMainWindow):
         g1.addWidget(self.chk_btc_lgbm_mcts, 3, 1)
         g1.addWidget(self.chk_btc_auto_cmd, 4, 0, 1, 2)
         g1.addWidget(self.lbl_meta_engine, 5, 0, 1, 2)
+        lbl_fort = QLabel("🏰 Lab M Erőd Profil:")
+        lbl_fort.setStyleSheet("color: #facc15; font-size: 11px; font-weight: bold;")
+        self.cmb_fortress_profile = QComboBox()
+        self.cmb_fortress_profile.addItem("⚪ Normál (Alap Parancsnok)", "normal")
+        self.cmb_fortress_profile.addItem("🧠 1: GPU-TQC Homokszem (#1)", "rl_b_tqc")
+        self.cmb_fortress_profile.addItem("🏜️ 2: Homokszem Erőd (Sticky-PB)", "sandgrain")
+        self.cmb_fortress_profile.addItem("⚔️ 3: Hibrid + Póker Erőd (Router)", "hybrid_poker")
+        self.cmb_fortress_profile.addItem("🃏 4: Pókermester Erőd (Pure Poker)", "poker")
+        self.cmb_fortress_profile.addItem("👑 5: Villámkezű Pókermester v2", "pokermaster_v2")
+        self.cmb_fortress_profile.addItem("🏆 6: Pókermester v3 (Zseton + 150M)", "pokermaster_v3")
+        self.cmb_fortress_profile.addItem("🎯 7: Pókermester v5 (2-Lapos 30s+60s Sniper)", "pokermaster_v5")
+        self.cmb_fortress_profile.setToolTip(
+            "Lab M / N / O / W 3-Rétegű Erőd profilok éles DEMO összehasonlításra (1 kattintásos hot-reload):\n"
+            "• Normál: jelenlegi BTC Parancsnok változatlanul.\n"
+            "• 1 GPU-TQC: CPU-n futó tanított TQC (#1 legkisebb veszteség/DD valós ticken).\n"
+            "• 2 Homokszem Erőd: Optuna #1 ragadós pullback + 1:1 hátvéd pajzs + A-S skew.\n"
+            "• 3 Hibrid+Póker: kauzális váltó (nyugodt: Homokszem, zaj/DD: Póker).\n"
+            "• 4 Pókermester Erőd: tiszta A_POKER_FORTRESS (7 gyűrű, sűrűbb létra, tágabb pajzs — legagresszívebb).\n"
+            "• 5 Villámkezű Pókermester v2: Cápa-liga önjáték + CVaR + ~2ms MC Előretekintő Tanács + dinamikus tét (0.01..0.05).\n"
+            "• 6 Pókermester v3: 150M tick + zseton/egyenleg-tudat + BANK_CHIPS nyeremény-eltevés (#1 NOV vak teszt).\n"
+            "• 7 Pókermester v5: 2-Lapos Kézolvasó (30s+60s) + Profi Kilépő (3 hó össz. +$9.40, OCT +$9.84, DEC +$14.61; NOV még mínuszos — csak pilóta melletti demó!).\n"
+            "A kézi (pilóta) pozíciók minden profilban 100% szentek!"
+        )
+        self.cmb_fortress_profile.activated.connect(self._on_fortress_profile_changed)
+        g1.addWidget(lbl_fort, 6, 0)
+        g1.addWidget(self.cmb_fortress_profile, 6, 1)
         h_top_cfg.addWidget(gb_mod, 2)
 
         # 2. Belépési mód
@@ -453,20 +518,38 @@ class CopilotControlPanel(QMainWindow):
             return sp
 
         self.sp_tp = _dspin(0.0, 10000.0, 0.05)
+        self.sp_tp.setSpecialValueText("0 = AUTO (Modell)")
+        self.sp_tp.setToolTip("0.00 = a Pókermester/modell maga zárja a nyerőt (vagy Kosár TP), >0 = fix egyedi TP ($/0.01 lot) bot pozíciókra.")
         self.sp_sl = _dspin(0.0, 10000.0, 0.25)
+        self.sp_sl.setSpecialValueText("0 = AUTO (Modell)")
+        self.sp_sl.setToolTip("0.00 = a Pókermester/modell maga vágja a rossz lapot (Korai Vágás: BE esetén; KI-nél tiltva), >0 = saját fix egyedi SL ($/0.01 lot) bot pozíciókra.")
         self.sp_basket = _dspin(0.0, 10000.0, 0.10)
+        self.sp_basket.setSpecialValueText("0 = KI (Modell)")
+        self.sp_basket.setToolTip("0.00 = fix Kosár TP kikapcsolva (modell dönt), >0 = saját Kosár TP ($).")
         self.sp_prune = _dspin(0.0, 1000.0, 0.05)
         self.sp_reset = _dspin(-100000.0, 0.0, 1.0)
+        self.sp_reset.setSpecialValueText("0 = KI")
+        self.sp_reset.setToolTip("0.00 = Kosár SL Reset kikapcsolva, negatív érték (pl. -10) = bot kosár vészfék ($).")
         self.sp_maxpos = QSpinBox()
-        self.sp_maxpos.setRange(1, 10)
+        self.sp_maxpos.setRange(0, 999)
+        self.sp_maxpos.setSpecialValueText("∞ (Szabad)")
+        self.sp_maxpos.setToolTip("Max éles pozíció (0 = ∞ korlátlan/szabad)")
         self.sp_maxpend = QSpinBox()
-        self.sp_maxpend.setRange(1, 10)
+        self.sp_maxpend.setRange(0, 999)
+        self.sp_maxpend.setSpecialValueText("∞ (Szabad)")
+        self.sp_maxpend.setToolTip("Max pending megbízás (0 = ∞ korlátlan/szabad)")
         self.sp_lotmin = _dspin(0.01, 10.0, 0.01)
         self.sp_lotmax = _dspin(0.01, 10.0, 0.01)
         self.sp_rings = QSpinBox()
-        self.sp_rings.setRange(0, 20)
-        self.sp_dist = _dspin(0.1, 5000.0, 0.25, 2)
-        self.sp_step = _dspin(0.1, 2000.0, 0.25, 2)
+        self.sp_rings.setRange(0, 100)
+        self.sp_rings.setSpecialValueText("AUTO (Szabad)")
+        self.sp_rings.setToolTip("Pending gyűrűk száma (0 = Parancsnok szabadon választja)")
+        self.sp_dist = _dspin(0.0, 5000.0, 0.25, 2)
+        self.sp_dist.setSpecialValueText("AUTO (Szabad)")
+        self.sp_dist.setToolTip("Pending alap távolság az árfolyamtól (0 = Parancsnok szabadon választja)")
+        self.sp_step = _dspin(0.0, 2000.0, 0.25, 2)
+        self.sp_step.setSpecialValueText("AUTO (Szabad)")
+        self.sp_step.setToolTip("Pendingek közti lépéstávolság (0 = Parancsnok szabadon választja)")
         self.sp_volm = _dspin(0.0, 10.0, 0.1)
         self.sp_speed = _dspin(1.0, 5.0, 0.05, 2)
         self.chk_cooldown = QCheckBox("⏱️ Cooldown:")
@@ -903,6 +986,33 @@ class CopilotControlPanel(QMainWindow):
             _b_cvar = float(_l3.get("cvar95", 0.0))
             _b_l3ms = float(_l3.get("latency_ms", 0.0))
             _b_units = ", ".join(_l4.get("active", []) or ["—"])
+            _fort = btc_ch.get("fortress", {}) or {}
+            _fort_line = ""
+            if _fort.get("active"):
+                _f_prof = str(_fort.get("profile", "")).upper()
+                _f_sub = str(_fort.get("sub_mode", "")).upper()
+                _f_rings = int(_fort.get("pb_rings", 0) or 0)
+                _f_base = float(_fort.get("pb_base_dist", 0.0) or 0.0)
+                _f_step = float(_fort.get("pb_step_dist", 0.0) or 0.0)
+                _f_rg = float(_fort.get("rg_dist", 0.0) or 0.0)
+                _f_shk = "<span style='color:#ff5252;'>SOKK</span>" if _fort.get("extreme_shock") else "<span style='color:#2ecc71;'>RAGADÓS</span>"
+                _f_extra = ""
+                if _f_prof == "RL_B_TQC":
+                    _f_int = float(_fort.get("intent", 0.0) or 0.0)
+                    _f_lat = float(_fort.get("latency_ms", 0.0) or 0.0)
+                    _f_extra = f" | TQC:<b>{_f_int:+.2f}</b> ({_f_lat:.1f}ms)"
+                elif _f_prof in ("POKERMASTER_V2", "POKERMASTER_V3"):
+                    _f_int = float(_fort.get("intent", 0.0) or 0.0)
+                    _f_lat = float(_fort.get("latency_ms", 0.0) or 0.0)
+                    _f_el = float(_fort.get("entry_lot", 0.0) or 0.0)
+                    _f_pl = float(_fort.get("pb_lot", 0.0) or 0.0)
+                    _f_extra = f" | Tét:<b>{_f_el:.2f}/{_f_pl:.2f}</b> | TQC:<b>{_f_int:+.2f}</b> ({_f_lat:.1f}ms)"
+                _f_col = "#10b981" if _f_prof == "POKERMASTER_V3" else ("#f59e0b" if _f_prof == "POKERMASTER_V2" else ("#c084fc" if _f_sub == "POKER" else ("#38bdf8" if _f_prof == "RL_B_TQC" else "#facc15")))
+                _fort_line = (
+                    f"🏰 <b>Lab M Erőd (<span style='color:{_f_col};'>{_f_prof} → {_f_sub}</span>):</b> "
+                    f"PB:<b>{_f_rings}×@{_f_base:.0f}$(+{_f_step:.0f}$)</b> | "
+                    f"Hátvéd:<b>{_f_rg:.0f}$</b> | StickyPB:{_f_shk}{_f_extra}<br>"
+                )
             _doc = btc_ch.get("doctrine", {}) or {}
             _d_cap = float(_doc.get("capital_delta_usd", 0.0))
             _d_net = float(_doc.get("net_score", 0.0))
@@ -917,9 +1027,11 @@ class CopilotControlPanel(QMainWindow):
             _d_irew = float(_doc.get("ind_win_rew", 0.0))
             _d_ipen2 = float(_doc.get("ind_loss_pen", 0.0))
             _d_opos = int(_doc.get("open_pos", opos))
-            _d_mpos = int(_doc.get("max_pos", 10))
+            _d_mpos = int(_doc.get("max_pos", 0))
             _d_npend = int(_doc.get("n_pends", len(t_data.get("live_pendings", []) or [])))
-            _d_mpend = int(_doc.get("max_pend", 10))
+            _d_mpend = int(_doc.get("max_pend", 0))
+            _d_mpos_s = "∞" if (_d_mpos <= 0 or _d_mpos >= 999) else str(_d_mpos)
+            _d_mpend_s = "∞" if (_d_mpend <= 0 or _d_mpend >= 999) else str(_d_mpend)
             _cap_col = "#2ecc71" if _d_cap >= 0.0 else "#ff6b6b"
             _net_col = "#2ecc71" if _d_net >= 0.0 else "#f59e0b"
             btc_ch_line = (
@@ -930,6 +1042,7 @@ class CopilotControlPanel(QMainWindow):
                 f"Egységek:<b>{_b_units}</b>"
                 + (f" <span style='color:#94a3b8;'>({_b_rsn})</span>" if _b_rsn else "")
                 + "<br>"
+                + _fort_line
                 + (
                     f"💰 <b>BTC Tőke-Doktrína:</b> TőkeΔ:<b style='color:{_cap_col};'>${_d_cap:+.2f}</b> | "
                     f"Pont:<b style='color:{_net_col};'>{_d_net:+.1f}</b> "
@@ -937,7 +1050,7 @@ class CopilotControlPanel(QMainWindow):
                     f"Tétlen:<b>{_d_isec}s</b>(-{_d_ipen:.1f}) | "
                     f"Állóháb:<b>{_d_ssec}s</b>(-{_d_spen:.1f}) | "
                     f"Egyedi:<b>{_d_iw}W/{_d_il}L</b> (+{_d_irew:.1f}/-{_d_ipen2:.1f}) | "
-                    f"Kap:<b>Poz {_d_opos}/{_d_mpos} • Pend {_d_npend}/{_d_mpend}</b><br>"
+                    f"Kap:<b>Poz {_d_opos}/{_d_mpos_s} • Pend {_d_npend}/{_d_mpend_s}</b><br>"
                     if _doc else ""
                 )
             )
@@ -1227,6 +1340,18 @@ class CopilotControlPanel(QMainWindow):
             self.btn_abandon_early.setStyleSheet(
                 "QPushButton { background-color: #5b21b6; color: #ede9fe; border: 2px solid #a78bfa; border-radius: 4px; font-size: 11px; font-weight: bold; }"
             )
+        if hasattr(self, "btn_manual_exit_only"):
+            me_on = self.btn_manual_exit_only.isChecked()
+            if me_on:
+                self.btn_manual_exit_only.setText("🔒 CSAK PILÓTA ZÁR (NO-SL): BE")
+                self.btn_manual_exit_only.setStyleSheet(
+                    "QPushButton { background-color: #7f1d1d; color: #fecaca; border: 2px solid #ef4444; border-radius: 4px; font-size: 11px; font-weight: bold; }"
+                )
+            else:
+                self.btn_manual_exit_only.setText("✋ Csak Pilóta Zár (NO-SL): KI")
+                self.btn_manual_exit_only.setStyleSheet(
+                    "QPushButton { background-color: #24303c; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; font-size: 11px; font-weight: bold; }"
+                )
         wing_on = self.btn_wingman.isChecked()
         if wing_on:
             self.btn_wingman.setText("🛡️ Szárnysegéd: BE")
@@ -1251,6 +1376,17 @@ class CopilotControlPanel(QMainWindow):
                     "QPushButton { background-color: #24303c; color: #94a3b8; border: 1px solid #475569; border-radius: 4px; font-size: 11px; font-weight: bold; }"
                     "QPushButton:hover { border-color: #c084fc; color: #f5d0fe; }"
                 )
+
+    def _on_fortress_profile_changed(self):
+        if not hasattr(self, "cmb_fortress_profile"):
+            return
+        prof = str(self.cmb_fortress_profile.currentData() or "normal").lower()
+        self.cfg.fortress_profile = prof
+        self._apply_and_save()
+        self._update_instrument_banner()
+        self.lbl_status.setText(
+            f"🏰 Lab M Erőd Profil váltva: {prof.upper()} → élő hot-reload elküldve!"
+        )
 
     def _on_sl_duelist_toggled(self):
         self.cfg.sl_duelist_mode = self.btn_sl_duelist.isChecked()
@@ -1812,13 +1948,24 @@ class CopilotControlPanel(QMainWindow):
         else:
             self.lbl_wm_acad_stats.setText("🎓 Academy 5m+2/3m: KI | Válassz: Papír / Vizsga / Wingman")
 
-    def _on_open_academy_radar(self):
-        script = "/data/LGBM_copilot/start_academy_radar.sh"
+    def _launch_radar_script(self, script_path: str, label: str):
         try:
-            subprocess.Popen(["bash", script], start_new_session=True)
-            self.lbl_status.setText("📡 Új Academy Radar panel indítva (régi Advisor érintetlen).")
+            subprocess.Popen(["bash", script_path], start_new_session=True)
+            self.lbl_status.setText(f"📡 {label} elindítva.")
         except Exception as e:
-            self.lbl_status.setText(f"⚠️ Academy Radar indítási hiba: {e}")
+            self.lbl_status.setText(f"⚠️ {label} indítási hiba: {e}")
+
+    def _on_open_radar_v1(self):
+        self._launch_radar_script("/data/LGBM_copilot/start_radar_v1.sh", "V1 Régi Advisor Radar")
+
+    def _on_open_radar_v2(self):
+        self._launch_radar_script("/data/LGBM_copilot/start_radar_v2.sh", "V2 Academy/LGBM-PRO Radar (archív)")
+
+    def _on_open_radar_v3(self):
+        self._launch_radar_script("/data/LGBM_copilot/start_radar_v3.sh", "V3 Hibrid Radar (6-HMM + TRA-TCN + Meta SMC)")
+
+    def _on_open_academy_radar(self):
+        self._on_open_radar_v3()
 
     def _on_auto_basket_toggled(self):
         self.cfg.auto_basket_close = self.btn_auto_basket.isChecked()
@@ -1838,6 +1985,16 @@ class CopilotControlPanel(QMainWindow):
             "✂️ Korai Vágás (ABANDON_EARLY) BEKAPCSOLVA"
             if self.cfg.abandon_early_enabled
             else "🛡️ Korai Vágás (ABANDON_EARLY) KIKAPCSOLVA"
+        )
+
+    def _on_manual_exit_only_toggled(self):
+        self.cfg.manual_exit_only = self.btn_manual_exit_only.isChecked()
+        self._update_human_override_styles()
+        self._apply_and_save()
+        self.lbl_status.setText(
+            "🔒 CSAK PILÓTA ZÁR (NO-SL) BEKAPCSOLVA — sem nyerő/vesztő automata zárás, sem SL/TP módosítás nincs!"
+            if self.cfg.manual_exit_only
+            else "✋ Csak Pilóta Zár (NO-SL) kikapcsolva"
         )
 
     def _on_wingman_toggled(self):
@@ -1862,6 +2019,8 @@ class CopilotControlPanel(QMainWindow):
         self._update_master_style(self.cfg.trading_enabled)
         self.btn_auto_basket.setChecked(bool(getattr(self.cfg, "auto_basket_close", True)))
         self.btn_abandon_early.setChecked(bool(getattr(self.cfg, "abandon_early_enabled", True)))
+        if hasattr(self, "btn_manual_exit_only"):
+            self.btn_manual_exit_only.setChecked(bool(getattr(self.cfg, "manual_exit_only", False)))
         self.btn_wingman.setChecked(bool(getattr(self.cfg, "wingman_mode", True)))
         if hasattr(self, "btn_sl_duelist"):
             self.btn_sl_duelist.setChecked(bool(getattr(self.cfg, "sl_duelist_mode", False)))
@@ -1875,6 +2034,14 @@ class CopilotControlPanel(QMainWindow):
         self.chk_duelist.setChecked(bool(getattr(self.cfg, "duelist_enabled", True)))
         self.chk_btc_lgbm_mcts.setChecked(bool(getattr(self.cfg, "btc_fa_lgbm_mcts_enabled", True)))
         self.chk_btc_auto_cmd.setChecked(bool(getattr(self.cfg, "btc_wingman_autonomous", True)))
+        if hasattr(self, "cmb_fortress_profile"):
+            _fp = str(getattr(self.cfg, "fortress_profile", "normal") or "normal").lower()
+            _idx = self.cmb_fortress_profile.findData(_fp)
+            if _idx < 0:
+                _idx = 0
+            self.cmb_fortress_profile.blockSignals(True)
+            self.cmb_fortress_profile.setCurrentIndex(_idx)
+            self.cmb_fortress_profile.blockSignals(False)
 
         self.btn_pend_only.setChecked(self.cfg.entry_mode == "pending_only")
         self.btn_hybrid.setChecked(self.cfg.entry_mode == "hybrid")
@@ -1885,13 +2052,13 @@ class CopilotControlPanel(QMainWindow):
         self.sp_basket.setValue(self.cfg.basket_tp)
         self.sp_prune.setValue(self.cfg.pair_prune_min)
         self.sp_reset.setValue(self.cfg.arena_reset_loss)
-        self.sp_maxpos.setValue(min(10, max(1, int(self.cfg.max_pos))))
-        self.sp_maxpend.setValue(min(10, max(1, int(getattr(self.cfg, "max_pend", 10) or 10))))
+        self.sp_maxpos.setValue(max(0, min(999, int(self.cfg.max_pos if self.cfg.max_pos is not None else 0))))
+        self.sp_maxpend.setValue(max(0, min(999, int(getattr(self.cfg, "max_pend", 0) if getattr(self.cfg, "max_pend", 0) is not None else 0))))
         self.sp_lotmin.setValue(self.cfg.lot_min)
         self.sp_lotmax.setValue(self.cfg.lot_max)
-        self.sp_rings.setValue(self.cfg.pend_rings)
-        self.sp_dist.setValue(self.cfg.pend_dist_min)
-        self.sp_step.setValue(self.cfg.pend_ring_step)
+        self.sp_rings.setValue(max(0, min(100, int(self.cfg.pend_rings or 0))))
+        self.sp_dist.setValue(max(0.0, float(self.cfg.pend_dist_min or 0.0)))
+        self.sp_step.setValue(max(0.0, float(self.cfg.pend_ring_step or 0.0)))
         self.sp_volm.setValue(self.cfg.pend_vol_mult)
         self.sp_speed.setValue(max(1.0, float(self.cfg.speed_mult)))
         self.chk_cooldown.setChecked(bool(getattr(self.cfg, "cooldown_enabled", False)))
@@ -1922,6 +2089,9 @@ class CopilotControlPanel(QMainWindow):
         btc_tag = "   |   🌲⚔️ BLITZ_TREND/RAID + $3/$8/$18 (10/10)" if btc_on else ""
         if getattr(self.cfg, "sl_duelist_mode", False):
             btc_tag += "   |   🤺 SL DUELIST (KENTAUR)"
+        _fp_b = str(getattr(self.cfg, "fortress_profile", "normal") or "normal").lower()
+        if _fp_b != "normal":
+            btc_tag += f"   |   🏰 ERŐD: {_fp_b.upper()}"
         self.lbl_instrument.setText(f"🎯 Aktív instrumentum: {sym}   |   🧠 Modell: {model_name}{btc_tag}")
 
     def _load_optuna_preset(self, profile: str) -> dict:
@@ -2012,22 +2182,26 @@ class CopilotControlPanel(QMainWindow):
         self.cfg.basket_tp = round(self.sp_basket.value(), 2)
         self.cfg.pair_prune_min = round(self.sp_prune.value(), 2)
         self.cfg.arena_reset_loss = round(self.sp_reset.value(), 2)
-        self.cfg.max_pos = min(10, int(self.sp_maxpos.value()))
-        self.cfg.max_pend = min(10, int(self.sp_maxpend.value()))
+        self.cfg.max_pos = max(0, int(self.sp_maxpos.value()))
+        self.cfg.max_pend = max(0, int(self.sp_maxpend.value()))
         self.cfg.lot_min = round(self.sp_lotmin.value(), 2)
         self.cfg.lot_max = max(self.cfg.lot_min, round(self.sp_lotmax.value(), 2))
-        self.cfg.pend_rings = self.sp_rings.value()
-        self.cfg.pend_dist_min = round(self.sp_dist.value(), 2)
-        self.cfg.pend_ring_step = round(self.sp_step.value(), 2)
+        self.cfg.pend_rings = max(0, int(self.sp_rings.value()))
+        self.cfg.pend_dist_min = max(0.0, round(self.sp_dist.value(), 2))
+        self.cfg.pend_ring_step = max(0.0, round(self.sp_step.value(), 2))
         self.cfg.pend_vol_mult = round(self.sp_volm.value(), 2)
         self.cfg.speed_mult = round(self.sp_speed.value(), 2)
         self.cfg.cooldown_enabled = self.chk_cooldown.isChecked()
         self.cfg.cooldown_min = round(self.sp_cooldown.value(), 1)
         self.cfg.auto_basket_close = self.btn_auto_basket.isChecked()
         self.cfg.abandon_early_enabled = self.btn_abandon_early.isChecked()
+        if hasattr(self, "btn_manual_exit_only"):
+            self.cfg.manual_exit_only = self.btn_manual_exit_only.isChecked()
         self.cfg.wingman_mode = self.btn_wingman.isChecked()
         if hasattr(self, "btn_sl_duelist"):
             self.cfg.sl_duelist_mode = self.btn_sl_duelist.isChecked()
+        if hasattr(self, "cmb_fortress_profile"):
+            self.cfg.fortress_profile = str(self.cmb_fortress_profile.currentData() or "normal").lower()
         self.cfg.config_seq = int(time.time() * 1000)
 
         save_copilot_config(self.cfg)
@@ -2240,7 +2414,7 @@ class CopilotControlPanel(QMainWindow):
             f"  • Fő kapcsoló        : {'▶️ AKTÍV' if cfg.trading_enabled else '⏸️ STOP'} | Profil: {cfg.nn_profile.upper()} | Idősáv: {'Killzone' if cfg.killzone_only else '24h'}",
             f"  • Tanulás & Mód      : SL={'BE' if cfg.sl_enabled else 'KI'} | RL={'BE' if cfg.rl_enabled else 'KI'} | BTC_LGB_MCTS={'BE' if getattr(cfg, 'btc_fa_lgbm_mcts_enabled', True) else 'KI'} (Önálló={'BE' if getattr(cfg, 'btc_wingman_autonomous', True) else 'KI'}) | Meta={getattr(cfg, 'meta_engine', 'meta_nn_hmm').upper()} | Belépés: {cfg.entry_mode} | Sebesség: {cfg.speed_mult:.2f}x",
             f"  • Kockázat & TP/SL   : TP=${cfg.tp_per_001:.2f} | SL=${cfg.sl_per_001:.2f} | KosárTP=${cfg.basket_tp:.2f} | Páros=${cfg.pair_prune_min:.2f} | Reset=${cfg.arena_reset_loss:.2f}",
-            f"  • Pozíció & Gyűrűk   : MaxPos={cfg.max_pos} | MaxPend={getattr(cfg, 'max_pend', 10)} | Lot={cfg.lot_min:.2f}-{cfg.lot_max:.2f} | Gyűrűk={cfg.pend_rings} | Táv={cfg.pend_dist_min:.1f}$ | Lépés={cfg.pend_ring_step:.1f}$ | Vol={cfg.pend_vol_mult:.2f}",
+            f"  • Pozíció & Gyűrűk   : MaxPos={'∞' if int(cfg.max_pos or 0) <= 0 else cfg.max_pos} | MaxPend={'∞' if int(getattr(cfg, 'max_pend', 0) or 0) <= 0 else cfg.max_pend} | Lot={cfg.lot_min:.2f}-{cfg.lot_max:.2f} | Gyűrűk={'AUTO' if int(cfg.pend_rings or 0) <= 0 else cfg.pend_rings} | Táv={'AUTO' if float(cfg.pend_dist_min or 0.0) <= 0.0 else f'{cfg.pend_dist_min:.1f}$'} | Lépés={'AUTO' if float(cfg.pend_ring_step or 0.0) <= 0.0 else f'{cfg.pend_ring_step:.1f}$'} | Vol={cfg.pend_vol_mult:.2f}",
             f"  • ACK Állapot        : {sync_st} | Utolsó ACK kora: {ack_age} | WakeSeq: {cfg.wake_seq}",
             f"",
             f"[4] ÉLŐ MT5 POZÍCIÓK & GRID ANALITIKA",

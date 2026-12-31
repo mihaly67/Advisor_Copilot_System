@@ -14,6 +14,16 @@ from dataclasses import asdict, dataclass
 
 CONFIG_PATH = "/data/LGBM_copilot/state/copilot_config.json"
 ACK_PATH = "/data/LGBM_copilot/state/copilot_config_ack.json"
+UNLIMITED_CAP = 999
+
+
+def resolve_free_cap(value, default: int = 0) -> int:
+    """0 vagy <=0 => korlátlan (999), pozitív egész => pontos felhasználói korlát."""
+    try:
+        v = int(default if value is None else value)
+    except (TypeError, ValueError):
+        v = int(default)
+    return UNLIMITED_CAP if v <= 0 else v
 
 
 @dataclass
@@ -32,6 +42,7 @@ class CopilotConfig:
     btc_fa_lgbm_mcts_enabled: bool = True  # True = BTCUSD kizárólagos Fa-LGBM Parancsnok + BTC Taktikai MCTS lánc
     btc_wingman_autonomous: bool = True    # True = Szárnysegéd 0 kézi pozíciónál is önálló parancsnoki döntéseket hoz BTC-n
     sl_duelist_mode: bool = False          # True = Elszigetelt SL Duelist (Kentaur) segéd mód (0 kézinél nem nyit, külön .jsonl/.pkl)
+    fortress_profile: str = "normal"       # "normal" | "rl_b_tqc" | "sandgrain" | "hybrid_poker" | "poker" | "pokermaster_v2" | "pokermaster_v3" | "pokermaster_v5"
     meta_engine: str = "meta_nn_hmm"    # Gyors Meta-NN+HMM (Qwen LLM eltávolítva)
 
     # Belépési mód kapcsoló
@@ -45,6 +56,7 @@ class CopilotConfig:
     arena_reset_loss: float = 0.0       # Kosár veszteség-reset ($; 0.0 = KIKAPCSOLVA, nem törli a pozíciókat!)
     auto_basket_close: bool = True      # True = Automatikus kosár/trailing/HARVEST_BASKET zárás aktív; False = csak vészfék (-$10) véd, emberi kontroll!
     abandon_early_enabled: bool = True  # True = ABANDON_EARLY egyedi korai vágás engedélyezve; False = tiltva
+    manual_exit_only: bool = False      # True = Csak Pilóta zár: TILOS minden automata zárás (nyerőben ÉS vesztőben is) ÉS minden SL/TP módosítás!
 
     # Pozíció & Lot méretezés
     max_pos: int = 10                   # Max nyitott pozíció
@@ -113,13 +125,17 @@ def get_config_mtime(path: str = CONFIG_PATH) -> float:
 
 def write_config_ack(cfg: CopilotConfig, pid: int, ack_path: str = ACK_PATH, symbol: str = "", model_name: str = ""):
     os.makedirs(os.path.dirname(ack_path), exist_ok=True)
+    _mp_s = "∞" if int(getattr(cfg, "max_pos", 0) or 0) <= 0 else str(int(cfg.max_pos))
+    _mpd_s = "∞" if int(getattr(cfg, "max_pend", 0) or 0) <= 0 else str(int(cfg.max_pend))
     summary = (
         f"{symbol + ' | ' if symbol else ''}"
         f"{'AKTÍV' if cfg.trading_enabled else 'STOP'} | {cfg.nn_profile.upper()} | "
         f"KZ={cfg.killzone_only} | SL={cfg.sl_enabled} | RL={cfg.rl_enabled} | Duel={cfg.duelist_enabled} | Wing={'ON' if cfg.wingman_mode else 'OFF'} | "
         f"LGB_MCTS={'ON' if cfg.btc_fa_lgbm_mcts_enabled else 'OFF'} | AutoCmd={'ON' if cfg.btc_wingman_autonomous else 'OFF'} | SLDuel={'ON' if cfg.sl_duelist_mode else 'OFF'} | "
+        f"Fortress={str(getattr(cfg, 'fortress_profile', 'normal') or 'normal').upper()} | "
         f"BClose={'ON' if cfg.auto_basket_close else 'OFF'} | Cut={'ON' if cfg.abandon_early_enabled else 'OFF'} | "
-        f"{cfg.entry_mode} | MaxPos={cfg.max_pos} | MaxPend={cfg.max_pend} | Lot={cfg.lot_min:.2f}-{cfg.lot_max:.2f} | "
+        f"ManExit={'ON' if getattr(cfg, 'manual_exit_only', False) else 'OFF'} | "
+        f"{cfg.entry_mode} | MaxPos={_mp_s} | MaxPend={_mpd_s} | Lot={cfg.lot_min:.2f}-{cfg.lot_max:.2f} | "
         f"Basket=${cfg.basket_tp:.2f} | TP=${cfg.tp_per_001:.2f} | SL=${cfg.sl_per_001:.2f} | Spd={cfg.speed_mult:.2f}x | "
         f"CD={'OFF(0)' if (not cfg.cooldown_enabled or cfg.cooldown_min <= 0.0) else f'{cfg.cooldown_min:.1f}m'}"
     )

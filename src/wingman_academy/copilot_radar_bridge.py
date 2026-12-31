@@ -154,6 +154,7 @@ def build_copilot_bridge_payloads(
         "ts": round(ts, 3),
         "status": "OK",
         "source": "academy_tcn_v3",
+        "model_engine": str(tcn.get("model_engine", "academy_tcn_v3")),
         "consensus": tcn_consensus,
         "agreement": f"{lv}L | {sv}S | {hv}H",
         "p_long": p_long,
@@ -164,6 +165,10 @@ def build_copilot_bridge_payloads(
         "mfe10_pts": round(mfe10_pts, 2),
         "curve_text": str(tcn.get("curve_text", "") or ""),
     }
+    if "ts_short_p" in tcn:
+        tra_tcn_payload["ts_short_p"] = round(_finite_float(tcn.get("ts_short_p", 0.5), 0.5), 4)
+    if "ts_med_p" in tcn:
+        tra_tcn_payload["ts_med_p"] = round(_finite_float(tcn.get("ts_med_p", 0.5), 0.5), 4)
     if has_3way:
         tra_tcn_payload["consensus_3way"] = c3_code
         tra_tcn_payload["consensus_3way_votes"] = c3_votes
@@ -181,9 +186,13 @@ def build_copilot_bridge_payloads(
     smc_lv = int(smc.get("long_votes", 0) or 0)
     smc_sv = int(smc.get("short_votes", 0) or 0)
 
-    if smc_dir_4 == 1 or (smc_dir_4 == 0 and st_score >= 0.08):
+    if st_score >= 0.08:
+        smc_bias = "BULLISH" if smc_dir_4 >= 0 else "NEUTRAL"
+    elif st_score <= -0.08:
+        smc_bias = "BEARISH" if smc_dir_4 <= 0 else "NEUTRAL"
+    elif smc_dir_4 == 1:
         smc_bias = "BULLISH"
-    elif smc_dir_4 == -1 or (smc_dir_4 == 0 and st_score <= -0.08):
+    elif smc_dir_4 == -1:
         smc_bias = "BEARISH"
     else:
         smc_bias = "NEUTRAL"
@@ -380,6 +389,13 @@ def build_copilot_bridge_payloads(
         radar_live_payload["patch_itf"] = patch_itf_payload
     if c4_raw:
         radar_live_payload["c4_path"] = c4_path_payload
+    sg_raw = res.get("self_guard")
+    if isinstance(sg_raw, dict) and sg_raw:
+        radar_live_payload["self_guard"] = {
+            "window_n": int(sg_raw.get("window_n", 36) or 36),
+            "min_hit": float(sg_raw.get("min_hit", 0.48) or 0.48),
+            "summary": str(sg_raw.get("summary", "") or ""),
+        }
     return tra_tcn_payload, radar_live_payload
 
 

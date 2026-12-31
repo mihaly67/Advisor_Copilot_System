@@ -10,6 +10,7 @@ Minden hibát, összeomlást és kiesést strukturáltan naplóz a központi
 
 import sys
 import os
+import re
 import json
 import time
 import subprocess
@@ -17,6 +18,11 @@ import signal
 import glob
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import zmq
+except ImportError:
+    zmq = None
 
 # ─── ÚTVONALAK ÉS KONFIGURÁCIÓ ───
 BASE_DIR = Path("/data/LGBM_copilot")
@@ -40,6 +46,66 @@ CHECK_INTERVAL_SEC = 2.5
 MAX_LOG_SIZE_MB = 10.0
 MAX_RESTARTS_PER_WINDOW = 5
 WINDOW_SECS = 600  # 10 perc
+
+MT5_LOG_DIR = Path(MT5_PATH).parent / "logs"
+MT5_ALERT_FILE = Path("/tmp/mt5_trade_alert.json")
+CMD_PROBE_INTERVAL_SEC = 10.0
+CMD_FAIL_THRESHOLD = 3
+
+_REJECTION_REASON_RE = re.compile(r"\[([^\]]+)\]\s*$")
+
+
+def parse_mt5_rejection_line(line: str) -> dict | None:
+    """Kiszűri az MT5 bróker elutasításokat a terminál logjából (pl. [Market closed])."""
+    parts = line.strip().split("\t")
+    if len(parts) < 5:
+        return None
+    mt5_time = parts[2].strip()[:8]
+    category = parts[3].strip()
+    msg = parts[4].strip()
+    if category != "Trades" or "failed " not in msg.lower():
+        return None
+    m = _REJECTION_REASON_RE.search(msg)
+    if not m:
+        return None
+    reason = m.group(1).strip()
+    if "position doesn't exist" in reason.lower():
+        return None
+    return {
+        "mt5_time": mt5_time,
+        "reason": reason,
+        "raw": msg,
+    }
+
+
+def is_port_listening(port: int) -> bool:
+    """Ellenőrzi, hogy a megadott TCP port LISTEN állapotban van-e."""
+    try:
+        out = subprocess.check_output("ss -ltn", shell=True, text=True)
+        needle = f":{port}"
+        return any(needle in line.split()[3] for line in out.splitlines()[1:] if len(line.split()) >= 4)
+    except Exception:
+        return False
+
+
+def pid_has_estab_port(pid: int, port: int) -> bool:
+    """Ellenőrzi, hogy az adott PID-nek van-e ESTABLISHED kapcsolata a cél TCP portra."""
+    if not pid:
+        return False
+    try:
+        out = subprocess.check_output("ss -tnp", shell=True, text=True)
+        pid_tag = f"pid={pid},"
+        pid_tag_end = f"pid={pid})"
+        port_suffix = f":{port}"
+        for line in out.splitlines():
+            if "ESTAB" not in line or (pid_tag not in line and pid_tag_end not in line):
+                continue
+            cols = line.split()
+            if len(cols) >= 5 and (cols[3].endswith(port_suffix) or cols[4].endswith(port_suffix)):
+                return True
+        return False
+    except Exception:
+        return False
 
 RUNNING = True
 
@@ -262,7 +328,207 @@ class ScalperSystemWatchdog:
         self.ea_disconnected_since = None
         self.last_ea_alert_ts = 0.0
         self.last_sigint_fresh_check = 0.0
+
+        # End-to-end parancscsatorna (5556/5557/5558) és MT5 elutasítás-figyelő állapot
+        self.cmd_heartbeat_file = Path(f"/tmp/bridge_cmd_heartbeat_{self.symbol}.json")
+        self.last_cmd_probe_ts = 0.0
+        self.bridge_cmd_fail_streak = 0
+        self.panel_link_fail_streak = 0
+        self.bridge_tcp_listen_fail_streak = 0
+        self.mt5_log_path = None
+        self.mt5_log_offset = 0
+        self.market_closed_until = 0.0
+        self._last_mt5_alert_key = ""
+        self._init_mt5_log_offset()
+
         log_event("WATCHDOG", "INFO", f"Watchdog elindult. Cél szimbólum: {self.symbol}, Ellenőrzési intervallum: {CHECK_INTERVAL_SEC}s")
+
+    def _init_mt5_log_offset(self):
+        """Induláskor a mai MT5 terminál log végére áll, hogy régi hibákat ne riasszon újra."""
+        today_log = MT5_LOG_DIR / f"{datetime.now():%Y%m%d}.log"
+        self.mt5_log_path = today_log
+        if today_log.exists():
+            try:
+                self.mt5_log_offset = today_log.stat().st_size
+            except Exception:
+                self.mt5_log_offset = 0
+        else:
+            self.mt5_log_offset = 0
+
+    def _write_mt5_alert(self, payload: dict):
+        tmp_path = Path(f"{MT5_ALERT_FILE}.tmp")
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmp_path, MT5_ALERT_FILE)
+        except Exception:
+            pass
+
+    def check_mt5_trade_rejections(self):
+        """Figyeli az MT5 terminál log új sorait bróker elutasításokért (UTF-16LE)."""
+        today_log = MT5_LOG_DIR / f"{datetime.now():%Y%m%d}.log"
+        if self.mt5_log_path != today_log:
+            self.mt5_log_path = today_log
+            self.mt5_log_offset = 0
+        if not today_log.exists():
+            return
+        try:
+            size = today_log.stat().st_size
+            if size < self.mt5_log_offset:
+                self.mt5_log_offset = 0
+            if size <= self.mt5_log_offset:
+                return
+            pos = self.mt5_log_offset
+            if pos % 2 == 1:
+                pos -= 1
+            with open(today_log, "rb") as f:
+                f.seek(pos)
+                raw = f.read()
+                self.mt5_log_offset = f.tell()
+            if len(raw) % 2 == 1:
+                raw = raw[:-1]
+                self.mt5_log_offset -= 1
+            if not raw:
+                return
+            txt = raw.decode("utf-16-le", errors="replace")
+            for line in txt.splitlines():
+                parsed = parse_mt5_rejection_line(line)
+                if not parsed:
+                    continue
+                reason = parsed["reason"]
+                mt5_time = parsed["mt5_time"]
+                if "market closed" in reason.lower():
+                    self.market_closed_until = time.time() + 65.0
+                alert_payload = {
+                    "ts": time.time(),
+                    "mt5_time": mt5_time,
+                    "reason": reason,
+                    "raw": parsed["raw"],
+                }
+                self._write_mt5_alert(alert_payload)
+                dedupe_key = f"{mt5_time[:5]}|{reason}"
+                if dedupe_key != self._last_mt5_alert_key:
+                    self._last_mt5_alert_key = dedupe_key
+                    log_event(
+                        "PANEL",
+                        "WARNING",
+                        f"MT5 elutasított megbízás: [{reason}] ({mt5_time}) — {parsed['raw']}",
+                    )
+        except Exception:
+            pass
+
+    def probe_bridge_cmd_channel(self) -> tuple[bool, str]:
+        """Biztonságos, kereskedésmentes életjel-próba a Bridge 5558 parancsszerverére."""
+        if not is_port_listening(5558):
+            return False, "5558 nem figyel (LISTEN hiányzik)"
+        if zmq is None:
+            return True, "OK (zmq nincs telepítve, LISTEN él)"
+        send_ts = time.time()
+        ctx = None
+        sock = None
+        try:
+            ctx = zmq.Context.instance()
+            sock = ctx.socket(zmq.PUSH)
+            sock.setsockopt(zmq.LINGER, 500)
+            sock.setsockopt(zmq.SNDTIMEO, 500)
+            sock.connect("tcp://127.0.0.1:5558")
+            sock.send_string("WATCHDOG_PING")
+
+            deadline = send_ts + 1.5
+            while time.time() < deadline:
+                try:
+                    if self.cmd_heartbeat_file.exists():
+                        with open(self.cmd_heartbeat_file, "r", encoding="utf-8") as f:
+                            hb = json.load(f)
+                        if float(hb.get("ts", 0.0)) >= (send_ts - 0.05):
+                            return True, "OK"
+                except Exception:
+                    pass
+                time.sleep(0.1)
+            return False, "5558 WATCHDOG_PING timeout"
+        except Exception as e:
+            return False, f"5558 WATCHDOG_PING küldési hiba: {e}"
+        finally:
+            if sock is not None:
+                try:
+                    sock.close(linger=500)
+                except Exception:
+                    pass
+
+    def check_command_pipeline(self):
+        """Ellenőrzi az end-to-end parancs-útvonalat (Panel → 5558 → Bridge → 5556)."""
+        now = time.time()
+        if (now - self.last_cmd_probe_ts) < CMD_PROBE_INTERVAL_SEC:
+            return
+        self.last_cmd_probe_ts = now
+
+        bridge_alive, _ = self.components["bridge"].is_alive()
+        if not bridge_alive:
+            self.bridge_cmd_fail_streak = 0
+            self.bridge_tcp_listen_fail_streak = 0
+            return
+
+        # 1. TCP 5556 LISTEN ellenőrzés
+        if is_port_listening(5556):
+            self.bridge_tcp_listen_fail_streak = 0
+        else:
+            self.bridge_tcp_listen_fail_streak += 1
+            log_event(
+                "BRIDGE",
+                "WARNING",
+                f"Bridge TCP 5556 nem figyel ({self.bridge_tcp_listen_fail_streak}/2)!",
+            )
+            if self.bridge_tcp_listen_fail_streak >= 2:
+                self.bridge_tcp_listen_fail_streak = 0
+                log_event("BRIDGE", "CRITICAL", "Bridge TCP 5556 tartósan nem figyel — újraindítás!")
+                self.restart_component(self.components["bridge"])
+                return
+
+        # 2. ZMQ 5558 WATCHDOG_PING próba
+        ok, reason = self.probe_bridge_cmd_channel()
+        if ok:
+            self.bridge_cmd_fail_streak = 0
+        else:
+            self.bridge_cmd_fail_streak += 1
+            log_event(
+                "BRIDGE",
+                "WARNING",
+                f"Bridge CMD 5558 próba sikertelen: {reason} ({self.bridge_cmd_fail_streak}/{CMD_FAIL_THRESHOLD})",
+            )
+            if self.bridge_cmd_fail_streak >= CMD_FAIL_THRESHOLD:
+                self.bridge_cmd_fail_streak = 0
+                log_event(
+                    "BRIDGE",
+                    "CRITICAL",
+                    f"Bridge CMD 5558 {CMD_FAIL_THRESHOLD}x egymás után nem válaszolt — tiszta újraindítás!",
+                )
+                self.restart_component(self.components["bridge"])
+                return
+
+        # 3. Merkava Panel ZMQ 5557/5558 ESTAB kapcsolatok ellenőrzése
+        panel_alive, panel_pid = self.components["panel"].is_alive()
+        if not panel_alive or not panel_pid:
+            self.panel_link_fail_streak = 0
+            return
+        has_5557 = pid_has_estab_port(panel_pid, 5557)
+        has_5558 = pid_has_estab_port(panel_pid, 5558)
+        if has_5557 and has_5558:
+            self.panel_link_fail_streak = 0
+        else:
+            self.panel_link_fail_streak += 1
+            log_event(
+                "PANEL",
+                "WARNING",
+                f"Merkava Panel (PID {panel_pid}) ZMQ link hiányzik: 5557={has_5557}, 5558={has_5558} ({self.panel_link_fail_streak}/{CMD_FAIL_THRESHOLD})",
+            )
+            if self.panel_link_fail_streak >= CMD_FAIL_THRESHOLD:
+                self.panel_link_fail_streak = 0
+                log_event(
+                    "PANEL",
+                    "CRITICAL",
+                    f"Merkava Panel (PID {panel_pid}) ZMQ link {CMD_FAIL_THRESHOLD}x megszakadt — tiszta újraindítás!",
+                )
+                self.restart_component(self.components["panel"])
 
     def check_mt5_status(self) -> bool:
         """Ellenőrzi, hogy a MetaTrader 5 (terminal64.exe) fut-e Wine alatt."""
@@ -320,8 +586,12 @@ class ScalperSystemWatchdog:
             # Ha több mint 15 másodperce NEM érkezett új tick, és az EA kapcsolata elvileg él
             if time.time() - self.last_tick_seen > 15.0:
                 if self.check_ea_tcp_connection():
-                    log_event("DATA_STREAM", "WARNING", f"15 másodperce NEM érkezett új tick az EA-tól a Bridge-be! (Utolsó látott tick: {self.last_tick_id})")
-                    self.last_tick_seen = time.time() - 5.0  # 10s múlva újra figyelmeztet
+                    if time.time() < self.market_closed_until:
+                        log_event("DATA_STREAM", "INFO", f"Piac zárva / rollover (Market closed) — szünetelő tickfolyam. (Utolsó látott tick: {self.last_tick_id})")
+                        self.last_tick_seen = time.time() + 10.0  # ne spammelje rollover alatt
+                    else:
+                        log_event("DATA_STREAM", "WARNING", f"15 másodperce NEM érkezett új tick az EA-tól a Bridge-be! (Utolsó látott tick: {self.last_tick_id})")
+                        self.last_tick_seen = time.time() - 5.0  # 10s múlva újra figyelmeztet
         except Exception:
             pass
 
@@ -372,9 +642,40 @@ class ScalperSystemWatchdog:
             time.sleep(1)
             subprocess.run(f"setsid nohup bash /data/LGBM_copilot/tv_chart_runner.sh > '{comp.log_file}' 2>&1 &", shell=True)
         elif comp.key == "bridge":
-            subprocess.run(f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/scalper_v6_online_bridge.py > '{comp.log_file}' 2>&1 &", shell=True)
+            # Elakadt régi bridge tiszta leállítása, hogy a 5556/5557/5558 portok felszabaduljanak
+            subprocess.run(["pkill", "-TERM", "-f", "scalper_v6_online_bridge.py"])
+            for _ in range(6):
+                time.sleep(0.5)
+                chk = subprocess.run(["pgrep", "-f", "scalper_v6_online_bridge.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if chk.returncode != 0:
+                    break
+            else:
+                subprocess.run(["pkill", "-KILL", "-f", "scalper_v6_online_bridge.py"])
+                time.sleep(0.5)
+            subprocess.run(
+                f"INSTRUMENT='{self.symbol}' BROKER='{os.environ.get('BROKER', 'IC_MARKETS')}' "
+                f"BROKER_SYMBOL='{os.environ.get('BROKER_SYMBOL', self.symbol)}' "
+                f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/scalper_v6_online_bridge.py > '{comp.log_file}' 2>&1 &",
+                shell=True,
+            )
         elif comp.key == "panel":
-            subprocess.run(f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/trading_panel/main.py --live > '{comp.log_file}' 2>&1 &", shell=True)
+            # Elakadt panel tiszta leállítása, majd újraindítás explicit desktop környezettel
+            subprocess.run(["pkill", "-TERM", "-f", "trading_panel/main.py"])
+            for _ in range(4):
+                time.sleep(0.5)
+                chk = subprocess.run(["pgrep", "-f", "trading_panel/main.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if chk.returncode != 0:
+                    break
+            display = os.environ.get("DISPLAY") or ":0"
+            xauth = os.environ.get("XAUTHORITY") or "/home/Jules/.Xauthority"
+            broker = os.environ.get("BROKER", "IC_MARKETS")
+            bsym = os.environ.get("BROKER_SYMBOL", self.symbol)
+            subprocess.run(
+                f"DISPLAY='{display}' XAUTHORITY='{xauth}' INSTRUMENT='{self.symbol}' "
+                f"BROKER='{broker}' BROKER_SYMBOL='{bsym}' "
+                f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/trading_panel/main.py --live > '{comp.log_file}' 2>&1 &",
+                shell=True,
+            )
         elif comp.key == "hmm":
             flag = "--background" if self._get_panel_mode("hmm") == "background" else ""
             subprocess.run(f"setsid nohup {VENV_PYTHON} -u /data/LGBM_copilot/src/hmm_viz_panel.py {flag} > '{comp.log_file}' 2>&1 &", shell=True)
@@ -467,6 +768,10 @@ class ScalperSystemWatchdog:
         # 5. Adatfolyam ellenőrzése
         if ea_connected:
             self.check_tick_flow()
+
+        # 6. MT5 bróker elutasítások és end-to-end parancscsatorna ellenőrzése (5556/5557/5558)
+        self.check_mt5_trade_rejections()
+        self.check_command_pipeline()
 
 
 def main():

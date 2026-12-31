@@ -78,7 +78,11 @@ from wingman_academy.lab_j_radar_4th_pillar_benchmark import (
     build_1m_micro_features_nb,
     build_1m_seq_batch_nb,
 )
-from wingman_academy.tcn_multi_horizon import SEQ_LEN, build_extra_v3_features, build_tcn_model
+from wingman_academy.lab_l_self_guard_exam import compute_causal_rolling_hit_rate
+from wingman_academy.lgbm_pro_pipeline import (
+    PRENOV_BUNDLE as LGBM_PRO_PRENOV_BUNDLE,
+    predict_lgbm_pro_live,
+)
 from wingman_academy.tremor_doji import compute_tremor_doji_snapshot
 from wingman_academy.copilot_radar_bridge import publish_academy_bridge_files
 from wingman_academy.live_tactics_15s import (
@@ -114,6 +118,10 @@ MAX_SAFE_LOT_WARN: float = 0.05
 SMC_NOISE_FLOOR: float = 0.009
 M1_NUDGE_WEIGHTS: Tuple[float, ...] = (1.00, 0.80, 0.55, 0.30)
 HARD_REAR_GUARD_PTS = MAX_TOTAL_RISK_USD / LOT_SIZE  # 180 pt @ 0.01 lot
+SELF_GUARD_HORIZONS: Tuple[int, ...] = (1, 2)
+SELF_GUARD_WINDOW: int = 36
+SELF_GUARD_MIN_RESOLVED: int = 10
+SELF_GUARD_MIN_HIT: float = 0.48
 
 BREEZE_DARK_QSS = """
 QMainWindow { background-color: #1a1c1e; }
@@ -698,7 +706,7 @@ def _append_live_bar(df_closed: pd.DataFrame, cur_bar: Optional[Dict[str, float]
 # Pure Testable Inference Backend (CPU-first, strictly causal, zero leakage)
 # ---------------------------------------------------------------------------
 class AcademyRadarEngine:
-    """Frozen pre-Nov2026 HMM v2.1 + ACADEMY-01 v3 TCN + ACADEMY-02 v1 SMC engine."""
+    """Frozen pre-Nov2026 HMM v2.1 + LGBM-PRO (native 1m + Trend-Scan + MFE) + Causal SMC v1 engine."""
 
     def __init__(self, device: str = "cpu") -> None:
         if device == "cuda" and torch.cuda.is_available():
@@ -707,25 +715,18 @@ class AcademyRadarEngine:
             self.device = torch.device("cpu")
 
         self.winner_cfg = json.loads((MODELS_DIR / "academy03_winner_config.json").read_text(encoding="utf-8"))
-        self.q_mfe_run = float(self.winner_cfg.get("q_mfe_run", 0.77))
         self.conf_scale = float(self.winner_cfg.get("signal_cfg", {}).get("conf_scale", 1.15))
 
-        self.tcn_pack = torch.load(
-            MODELS_DIR / "academy01_tcn_pre_nov2026.pt", map_location="cpu", weights_only=False
-        )
+        with open(LGBM_PRO_PRENOV_BUNDLE, "rb") as f:
+            self.lgbm_pro_pack = pickle.load(f)
+        self.tcn_pack = self.lgbm_pro_pack  # compatibility alias for adaptive threshold fields
+        self.q_mfe_run = float(self.lgbm_pro_pack.get("q_mfe_run", self.winner_cfg.get("q_mfe_run", 0.72)))
+
         with open(MODELS_DIR / "academy02_smc_pre_nov2026.pkl", "rb") as f:
             self.smc_pack = pickle.load(f)
 
-        self.hmm = CausalForwardHMMv2.from_payload(self.tcn_pack["hmm_payload"])
-        self.hmm_p90 = float(self.tcn_pack["hmm_p90"])
-        self.tcn_model = build_tcn_model(
-            self.tcn_pack.get("variant", "v3"),
-            int(self.tcn_pack["n_inputs"]),
-            len(HORIZONS_ALL),
-            2,
-        ).to(self.device)
-        self.tcn_model.load_state_dict(self.tcn_pack["state_dict"])
-        self.tcn_model.eval()
+        self.hmm = CausalForwardHMMv2.from_payload(self.lgbm_pro_pack["hmm_payload"])
+        self.hmm_p90 = float(self.lgbm_pro_pack["hmm_p90"])
 
         # C3 PatchTST + iTransformer (frozen pre-Nov2026, 60m 1m micro-series)
         self.patch_pack: Optional[Dict[str, Any]] = None
@@ -752,55 +753,63 @@ class AcademyRadarEngine:
         self._last_closed_5m_ts: int = -1
         self._cached_closed_5m: Dict[str, Any] = {"dir": 0, "lbl": "NEUT", "p_tcn_1m": 0.5, "p_smc_1m": 0.5}
 
-    def _run_tcn_and_smc_core(self, df_5m: pd.DataFrame) -> Dict[str, Any]:
+    def _run_tcn_and_smc_core(
+        self,
+        df_5m: pd.DataFrame,
+        df_m1_eval: Optional[pd.DataFrame] = None,
+    ) -> Dict[str, Any]:
         df_tcn = df_5m.tail(320).reset_index(drop=True)
         fp = build_price_features_causal(df_tcn)
         hm = filter_hmm_7col(self.hmm, fp)
-        pcols = self.tcn_pack["price_cols"]
-        if len(pcols) > 27:
-            ex = build_extra_v3_features(df_tcn, fp)
-            Xp = np.column_stack([pd.concat([fp, ex], axis=1)[pcols].to_numpy(dtype=np.float64), hm[:, :4]])
-        else:
-            Xp = np.column_stack([fp[pcols].to_numpy(dtype=np.float64), hm[:, :4]])
-        Xp_clean = np.nan_to_num(Xp, nan=0.0, posinf=10.0, neginf=-10.0)
-        X_sc = np.clip(
-            self.tcn_pack["scaler"].transform(Xp_clean[-SEQ_LEN:]),
-            -5.0,
-            5.0,
-        ).astype(np.float32)
-        with torch.no_grad():
-            bx = torch.from_numpy(X_sc).transpose(0, 1).unsqueeze(0).to(self.device)
-            dl, mp = self.tcn_model(bx)
-            p_tcn = torch.sigmoid(dl[0]).detach().cpu().numpy().astype(np.float64)
-            mfe_raw = mp[0].detach().cpu().numpy().astype(np.float64)
 
-            # Stateless causal 6h (<=72 x 5m bars, stride 2 => <=36 windows) quantile calibration
-            n_win_avail = len(Xp_clean) - SEQ_LEN + 1
-            if n_win_avail >= 12:
-                end_idx = len(Xp_clean)
-                span = min(n_win_avail, 72)
-                starts = np.arange(end_idx - SEQ_LEN - span + 1, end_idx - SEQ_LEN + 1, 2, dtype=np.int64)
-                if starts[-1] != end_idx - SEQ_LEN:
-                    starts = np.append(starts, end_idx - SEQ_LEN)
-                Xp_sc_all = np.clip(self.tcn_pack["scaler"].transform(Xp_clean), -5.0, 5.0).astype(np.float32)
-                batch = np.stack([Xp_sc_all[s : s + SEQ_LEN].T for s in starts], axis=0)
-                dl_h, _ = self.tcn_model(torch.from_numpy(batch).to(self.device))
-                p_hist = torch.sigmoid(dl_h).detach().cpu().numpy().astype(np.float64)
+        # LGBM-PRO native-1m inference (replaces retired TCN v3)
+        p_ts_short = 0.5
+        p_ts_med = 0.5
+        tcn_p_hist: Optional[np.ndarray] = None
+        tcn_hist_ts: Optional[np.ndarray] = None
+        tcn_hist_close: Optional[np.ndarray] = None
+        if df_m1_eval is not None and len(df_m1_eval) >= 120:
+            lp = predict_lgbm_pro_live(
+                df_m1_eval,
+                self.lgbm_pro_pack,
+                self.hmm,
+                n_hist_windows=96,
+                stride=5,
+                df_5m_override=df_tcn,
+            )
+            p_tcn = np.asarray(lp["p_cur"], dtype=np.float64)
+            mfe_raw = np.asarray(lp["mfe_raw_cur"], dtype=np.float64)
+            p_ts_short = float(lp["p_ts_short_cur"])
+            p_ts_med = float(lp["p_ts_med_cur"])
+            p_hist_sg = np.asarray(lp["p_hist"], dtype=np.float64)
+            tcn_p_hist = p_hist_sg
+            tcn_hist_ts = np.asarray(lp["hist_ts"], dtype=np.int64)
+            tcn_hist_close = np.asarray(lp["hist_close"], dtype=np.float64)
+            if len(p_hist_sg) >= 12:
+                p_hist = p_hist_sg[-min(len(p_hist_sg), 72) :]
                 abs_h = np.abs(p_hist - 0.50)
                 tcn_q48 = np.quantile(abs_h, 0.48, axis=0)
                 tcn_q65 = np.quantile(abs_h, 0.65, axis=0)
                 tcn_q82 = np.quantile(abs_h, 0.82, axis=0)
-                abs_h_fast = abs_h[-8:]
-                if len(abs_h_fast) >= 6:
+                abs_h_fast = abs_h[-16:]
+                if len(abs_h_fast) >= 8:
                     tcn_q48 = np.minimum(tcn_q48, np.quantile(abs_h_fast, 0.48, axis=0))
                     tcn_q65 = np.minimum(tcn_q65, np.quantile(abs_h_fast, 0.65, axis=0))
                     tcn_q82 = np.minimum(tcn_q82, np.quantile(abs_h_fast, 0.82, axis=0))
             else:
-                v20 = np.asarray(self.tcn_pack["val_confs_20"], dtype=np.float64)
-                v10 = np.asarray(self.tcn_pack["val_confs_10"], dtype=np.float64)
+                v20 = np.asarray(self.lgbm_pro_pack["val_confs_20"], dtype=np.float64)
+                v10 = np.asarray(self.lgbm_pro_pack["val_confs_10"], dtype=np.float64)
                 tcn_q48 = 0.45 * v20
                 tcn_q65 = 0.72 * v20
                 tcn_q82 = 0.95 * v10
+        else:
+            p_tcn = np.full(len(HORIZONS_ALL), 0.5, dtype=np.float64)
+            mfe_raw = np.zeros(2, dtype=np.float64)
+            v20 = np.asarray(self.lgbm_pro_pack["val_confs_20"], dtype=np.float64)
+            v10 = np.asarray(self.lgbm_pro_pack["val_confs_10"], dtype=np.float64)
+            tcn_q48 = 0.45 * v20
+            tcn_q65 = 0.72 * v20
+            tcn_q82 = 0.95 * v10
 
         df_smc_in = df_5m.tail(720).reset_index(drop=True)
         sf, _, zones_4col = build_causal_smc_features(df_smc_in)
@@ -812,12 +821,15 @@ class AcademyRadarEngine:
             nan=0.0, posinf=10.0, neginf=-10.0,
         ).astype(np.float32)
         p_smc: Dict[str, float] = {}
+        smc_p_hist: Dict[str, np.ndarray] = {}
         smc_q48: Dict[str, float] = {}
         smc_q65: Dict[str, float] = {}
         smc_q82: Dict[str, float] = {}
         for hk in SMC_HORIZONS:
             pr_hk = self.smc_pack["lgb"][hk].predict_proba(Xs_tail)[:, 1].astype(np.float64)
             p_smc[hk] = float(pr_hk[-1])
+            if hk in ("+1m", "+2m"):
+                smc_p_hist[hk] = pr_hk
             if len(pr_hk) >= 12:
                 ae = np.abs(pr_hk - 0.50)
                 q48_m = float(np.quantile(ae, 0.48))
@@ -836,10 +848,17 @@ class AcademyRadarEngine:
                 smc_q48[hk] = 0.45 * v20s
                 smc_q65[hk] = 0.72 * v20s
                 smc_q82[hk] = 1.25 * v20s
+        smc_hist_ts = df_smc_in["ts"].to_numpy(dtype=np.int64)[-w_s:] + 240
+        smc_hist_close = df_smc_in["close"].to_numpy(dtype=np.float64)[-w_s:]
         return {
             "fp": fp,
             "hm": hm,
             "p_tcn": p_tcn,
+            "p_ts_short": p_ts_short,
+            "p_ts_med": p_ts_med,
+            "tcn_p_hist": tcn_p_hist,
+            "tcn_hist_ts": tcn_hist_ts,
+            "tcn_hist_close": tcn_hist_close,
             "tcn_q48": tcn_q48,
             "tcn_q65": tcn_q65,
             "tcn_q82": tcn_q82,
@@ -847,18 +866,28 @@ class AcademyRadarEngine:
             "sf_last": sf.iloc[-1],
             "zones_last": zones_4col[-1],
             "p_smc": p_smc,
+            "smc_p_hist": smc_p_hist,
+            "smc_hist_ts": smc_hist_ts,
+            "smc_hist_close": smc_hist_close,
             "smc_q48": smc_q48,
             "smc_q65": smc_q65,
             "smc_q82": smc_q82,
         }
 
-    def _compute_closed_anchor(self, bars_5m_closed: pd.DataFrame) -> Dict[str, Any]:
+    def _compute_closed_anchor(
+        self,
+        bars_5m_closed: pd.DataFrame,
+        bars_m1_closed: Optional[pd.DataFrame] = None,
+    ) -> Dict[str, Any]:
         if bars_5m_closed is None or len(bars_5m_closed) < 65:
             return {"dir": 0, "lbl": "NEUT", "p_tcn_1m": 0.5, "p_smc_1m": 0.5}
         lts = int(bars_5m_closed["ts"].iloc[-1])
         if lts == self._last_closed_5m_ts:
             return self._cached_closed_5m
-        core = self._run_tcn_and_smc_core(bars_5m_closed.tail(320).reset_index(drop=True))
+        core = self._run_tcn_and_smc_core(
+            bars_5m_closed.tail(320).reset_index(drop=True),
+            bars_m1_closed.tail(600).reset_index(drop=True) if (bars_m1_closed is not None and not bars_m1_closed.empty) else None,
+        )
         p_t1 = float(core["p_tcn"][0])
         p_s1 = float(core["p_smc"]["+1m"])
         atr_c = float(
@@ -926,19 +955,22 @@ class AcademyRadarEngine:
                 "dir_4": 0,
             }
 
+        m1_ts = df_m1_eval["ts"].to_numpy(dtype=np.int64)
         m1_o = df_m1_eval["open"].to_numpy(dtype=np.float64)
         m1_h = df_m1_eval["high"].to_numpy(dtype=np.float64)
         m1_l = df_m1_eval["low"].to_numpy(dtype=np.float64)
         m1_c = df_m1_eval["close"].to_numpy(dtype=np.float64)
         m = len(m1_c)
-        end_arr = np.arange(m - 1, max(SEQ_1M_LEN - 2, m - 1 - 360), -10, dtype=np.int64)[::-1]
+        end_arr_cal = np.arange(m - 1, max(SEQ_1M_LEN - 2, m - 1 - 360), -10, dtype=np.int64)[::-1]
+        end_arr = np.arange(m - 1, max(SEQ_1M_LEN - 2, m - 1 - 400), -10, dtype=np.int64)[::-1]
         sel = np.arange(len(end_arr), dtype=np.int64)
         batch = build_1m_seq_batch_nb(m1_o, m1_h, m1_l, m1_c, end_arr, sel)
 
         with torch.no_grad():
             bx = torch.from_numpy(batch).to(self.device)
-            p_hist = torch.sigmoid(self.patch_model(bx)).detach().cpu().numpy().astype(np.float64)
+            p_hist_sg = torch.sigmoid(self.patch_model(bx)).detach().cpu().numpy().astype(np.float64)
 
+        p_hist = p_hist_sg[-len(end_arr_cal) :]
         p_cur = p_hist[-1]
         if len(p_hist) >= 12:
             abs_h = np.abs(p_hist - 0.50)
@@ -957,8 +989,19 @@ class AcademyRadarEngine:
             p_q65 = 0.72 * v20
             p_q82 = 0.95 * v10
 
+        p_hts = m1_ts[end_arr]
+        p_hpx = m1_c[end_arr]
+        patch_guards: Dict[str, Dict[str, Any]] = {}
+        for idx_g, h_g in enumerate(SELF_GUARD_HORIZONS):
+            patch_guards[f"+{h_g}m"] = compute_causal_rolling_hit_rate(
+                p_hist_sg[:, idx_g], p_hts, p_hpx, m1_ts, m1_c,
+                horizon_min=h_g, window_n=SELF_GUARD_WINDOW,
+                min_resolved=SELF_GUARD_MIN_RESOLVED, min_hit_cut=SELF_GUARD_MIN_HIT,
+            )
+
         vol_damp = float(np.clip(atr_5m / 110.0, 0.68, 1.00))
         patch_rows: List[Dict[str, Any]] = []
+        guarded_patch_idx = set()
         for idx, h_min in enumerate(HORIZONS_ALL):
             pl = float(np.clip(p_cur[idx], 0.001, 0.999))
             ps = 1.0 - pl
@@ -969,6 +1012,10 @@ class AcademyRadarEngine:
             eff_thr20 = min(val_thr20, max(floor_i * 1.35, float(p_q65[idx]) * vol_damp))
             eff_thr_scalp = min(val_thr20 * 0.62, max(floor_i, float(p_q48[idx]) * vol_damp))
             sig, tier = _classify_horizon_prob_adaptive(pl, eff_thr_scalp, eff_thr20, eff_thr10)
+            g_info = patch_guards.get(f"+{h_min}m")
+            if g_info and g_info["blocked"]:
+                sig, tier = "HOLD", f"ŐR:{int(round(g_info['hit_rate'] * 100))}%"
+                guarded_patch_idx.add(idx)
             patch_rows.append({
                 "horizon": f"+{h_min}m",
                 "label": f"+{h_min} perc" + ("⭐" if h_min in (3, 5) else ""),
@@ -982,15 +1029,15 @@ class AcademyRadarEngine:
                 "tag": tier,
             })
 
-        p_lean_l = sum(1 for i, r in enumerate(patch_rows) if (r["p_long"] - 0.5) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp)
-        p_lean_s = sum(1 for i, r in enumerate(patch_rows) if (0.5 - r["p_long"]) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp)
+        p_lean_l = sum(1 for i, r in enumerate(patch_rows) if i not in guarded_patch_idx and (r["p_long"] - 0.5) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp)
+        p_lean_s = sum(1 for i, r in enumerate(patch_rows) if i not in guarded_patch_idx and (0.5 - r["p_long"]) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp)
         if p_lean_l >= 4 and p_lean_s == 0:
             for i, r in enumerate(patch_rows):
-                if r["signal"] == "HOLD" and (r["p_long"] - 0.5) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp:
+                if i not in guarded_patch_idx and r["signal"] == "HOLD" and (r["p_long"] - 0.5) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp:
                     r["signal"], r["tier"], r["tag"] = "LONG", "SKALP", "SKALP"
         elif p_lean_s >= 4 and p_lean_l == 0:
             for i, r in enumerate(patch_rows):
-                if r["signal"] == "HOLD" and (0.5 - r["p_long"]) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp:
+                if i not in guarded_patch_idx and r["signal"] == "HOLD" and (0.5 - r["p_long"]) >= 0.80 * PATCH_NOISE_FLOORS[i] * vol_damp:
                     r["signal"], r["tier"], r["tag"] = "SHORT", "SKALP", "SKALP"
 
         lv = sum(1 for r in patch_rows if "LONG" in r["signal"])
@@ -1007,6 +1054,7 @@ class AcademyRadarEngine:
             "curve_text": curve_text,
             "curve_col": curve_col,
             "dir_4": dir_4,
+            "self_guard": patch_guards,
         }
 
     def _run_c4_path_filter(
@@ -1110,8 +1158,8 @@ class AcademyRadarEngine:
         if len(df_5m_eval) < 65:
             return {"ready": False, "latency_ms": 0.0}
 
-        core = self._run_tcn_and_smc_core(df_5m_eval)
-        closed_anc = self._compute_closed_anchor(bars_5m_closed)
+        core = self._run_tcn_and_smc_core(df_5m_eval, df_m1_eval=df_m1_eval)
+        closed_anc = self._compute_closed_anchor(bars_5m_closed, bars_m1_closed=bars_m1_closed)
         fp = core["fp"]
         hm = core["hm"]
         sf_last = core["sf_last"]
@@ -1144,7 +1192,35 @@ class AcademyRadarEngine:
         mfe10_atr = float(np.expm1(max(0.0, min(4.0, float(core["mfe_raw"][1])))))
         mfe5_pts = mfe5_atr * atr_5m
         mfe10_pts = mfe10_atr * atr_5m
+        m1_ts_sg = df_m1_eval["ts"].to_numpy(dtype=np.int64) if (df_m1_eval is not None and not df_m1_eval.empty) else np.array([], dtype=np.int64)
+        m1_c_sg = df_m1_eval["close"].to_numpy(dtype=np.float64) if (df_m1_eval is not None and not df_m1_eval.empty) else np.array([], dtype=np.float64)
+        tcn_guards: Dict[str, Dict[str, Any]] = {}
+        smc_guards: Dict[str, Dict[str, Any]] = {}
+        t_ph = core.get("tcn_p_hist")
+        t_hts = core.get("tcn_hist_ts")
+        t_hpx = core.get("tcn_hist_close")
+        for idx_g, h_g in enumerate(SELF_GUARD_HORIZONS):
+            hk_g = f"+{h_g}m"
+            if t_ph is not None and t_hts is not None and t_hpx is not None and len(m1_ts_sg) > 0:
+                tcn_guards[hk_g] = compute_causal_rolling_hit_rate(
+                    t_ph[:, idx_g], t_hts, t_hpx, m1_ts_sg, m1_c_sg,
+                    horizon_min=h_g, window_n=SELF_GUARD_WINDOW,
+                    min_resolved=SELF_GUARD_MIN_RESOLVED, min_hit_cut=SELF_GUARD_MIN_HIT,
+                )
+            else:
+                tcn_guards[hk_g] = {"ready": False, "blocked": False, "hit_rate": 0.5, "n_resolved": 0}
+            s_ph_map = core.get("smc_p_hist") or {}
+            if hk_g in s_ph_map and len(m1_ts_sg) > 0:
+                smc_guards[hk_g] = compute_causal_rolling_hit_rate(
+                    s_ph_map[hk_g], core["smc_hist_ts"], core["smc_hist_close"], m1_ts_sg, m1_c_sg,
+                    horizon_min=h_g, window_n=SELF_GUARD_WINDOW,
+                    min_resolved=SELF_GUARD_MIN_RESOLVED, min_hit_cut=SELF_GUARD_MIN_HIT,
+                )
+            else:
+                smc_guards[hk_g] = {"ready": False, "blocked": False, "hit_rate": 0.5, "n_resolved": 0}
+
         tcn_rows: List[Dict[str, Any]] = []
+        guarded_tcn_idx = set()
         for idx, h_min in enumerate(HORIZONS_ALL):
             pl = float(np.clip(core["p_tcn"][idx], 0.001, 0.999))
             ps = 1.0 - pl
@@ -1155,6 +1231,10 @@ class AcademyRadarEngine:
             eff_thr20 = min(val_thr20, max(floor_i * 1.35, float(core["tcn_q65"][idx]) * vol_damp))
             eff_thr_scalp = min(val_thr20 * 0.62, max(floor_i, float(core["tcn_q48"][idx]) * vol_damp))
             sig, tier = _classify_horizon_prob_adaptive(pl, eff_thr_scalp, eff_thr20, eff_thr10)
+            g_info = tcn_guards.get(f"+{h_min}m")
+            if g_info and g_info["blocked"]:
+                sig, tier = "HOLD", f"ŐR:{int(round(g_info['hit_rate'] * 100))}%"
+                guarded_tcn_idx.add(idx)
             tcn_rows.append({
                 "horizon": f"+{h_min}m",
                 "label": f"+{h_min} perc" + ("⭐" if h_min in (3, 5) else ""),
@@ -1167,15 +1247,15 @@ class AcademyRadarEngine:
                 "thr10": round(eff_thr10, 4),
                 "tag": tier,
             })
-        t_lean_l = sum(1 for i, r in enumerate(tcn_rows) if (r["p_long"] - 0.5) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp)
-        t_lean_s = sum(1 for i, r in enumerate(tcn_rows) if (0.5 - r["p_long"]) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp)
+        t_lean_l = sum(1 for i, r in enumerate(tcn_rows) if i not in guarded_tcn_idx and (r["p_long"] - 0.5) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp)
+        t_lean_s = sum(1 for i, r in enumerate(tcn_rows) if i not in guarded_tcn_idx and (0.5 - r["p_long"]) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp)
         if t_lean_l >= 4 and t_lean_s == 0:
             for i, r in enumerate(tcn_rows):
-                if r["signal"] == "HOLD" and (r["p_long"] - 0.5) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp:
+                if i not in guarded_tcn_idx and r["signal"] == "HOLD" and (r["p_long"] - 0.5) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp:
                     r["signal"], r["tier"], r["tag"] = "LONG", "SKALP", "SKALP"
         elif t_lean_s >= 4 and t_lean_l == 0:
             for i, r in enumerate(tcn_rows):
-                if r["signal"] == "HOLD" and (0.5 - r["p_long"]) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp:
+                if i not in guarded_tcn_idx and r["signal"] == "HOLD" and (0.5 - r["p_long"]) >= 0.80 * TCN_NOISE_FLOORS[i] * vol_damp:
                     r["signal"], r["tier"], r["tag"] = "SHORT", "SKALP", "SKALP"
         tcn_long_votes = sum(1 for r in tcn_rows if "LONG" in r["signal"])
         tcn_short_votes = sum(1 for r in tcn_rows if "SHORT" in r["signal"])
@@ -1208,6 +1288,7 @@ class AcademyRadarEngine:
         st0_sig = str(st_row0["signal"])
 
         smc_rows: List[Dict[str, Any]] = []
+        guarded_smc_idx = set()
         m1_nudge = float(m1_smc["nudge"]) if m1_smc["ready"] else 0.0
         smc_floor = SMC_NOISE_FLOOR * vol_damp
         for j, (h_min, hk) in enumerate(zip(SMC_HORIZON_MINS, SMC_HORIZONS)):
@@ -1219,6 +1300,10 @@ class AcademyRadarEngine:
             eff_thr20 = min(val_thr20, max(smc_floor * 1.35, float(core["smc_q65"][hk])))
             eff_thr_scalp = min(val_thr20 * 0.62, max(smc_floor, float(core["smc_q48"][hk])))
             sig, tier = _classify_horizon_prob_adaptive(pl, eff_thr_scalp, eff_thr20, eff_thr10)
+            g_info = smc_guards.get(hk)
+            if g_info and g_info["blocked"]:
+                sig, tier = "HOLD", f"ŐR:{int(round(g_info['hit_rate'] * 100))}%"
+                guarded_smc_idx.add(j)
             smc_rows.append({
                 "horizon": hk,
                 "label": f"SMC +{h_min}p" + ("⭐" if h_min in (3, 5) else ""),
@@ -1232,15 +1317,15 @@ class AcademyRadarEngine:
                 "tag": tier,
             })
         s_coh = 0.80 * smc_floor
-        s_lean_l = sum(1 for r in smc_rows if (r["p_long"] - 0.5) >= s_coh)
-        s_lean_s = sum(1 for r in smc_rows if (0.5 - r["p_long"]) >= s_coh)
+        s_lean_l = sum(1 for j, r in enumerate(smc_rows) if j not in guarded_smc_idx and (r["p_long"] - 0.5) >= s_coh)
+        s_lean_s = sum(1 for j, r in enumerate(smc_rows) if j not in guarded_smc_idx and (0.5 - r["p_long"]) >= s_coh)
         if (s_lean_l >= 3 and s_lean_s == 0) or (s_lean_l >= 2 and s_lean_s == 0 and st0_sig == "LONG"):
-            for r in smc_rows:
-                if r["signal"] == "HOLD" and (r["p_long"] - 0.5) >= s_coh:
+            for j, r in enumerate(smc_rows):
+                if j not in guarded_smc_idx and r["signal"] == "HOLD" and (r["p_long"] - 0.5) >= s_coh:
                     r["signal"], r["tier"], r["tag"] = "LONG", "SKALP", "SKALP"
         elif (s_lean_s >= 3 and s_lean_l == 0) or (s_lean_s >= 2 and s_lean_l == 0 and st0_sig == "SHORT"):
-            for r in smc_rows:
-                if r["signal"] == "HOLD" and (0.5 - r["p_long"]) >= s_coh:
+            for j, r in enumerate(smc_rows):
+                if j not in guarded_smc_idx and r["signal"] == "HOLD" and (0.5 - r["p_long"]) >= s_coh:
                     r["signal"], r["tier"], r["tag"] = "SHORT", "SKALP", "SKALP"
         smc_long_votes = sum(1 for r in smc_rows if "LONG" in r["signal"])
         smc_short_votes = sum(1 for r in smc_rows if "SHORT" in r["signal"])
@@ -1350,6 +1435,31 @@ class AcademyRadarEngine:
         cons3 = compute_3way_consensus(t_dir_4, s_dir_4, int(patch_res["dir_4"]), t1_d, s1_d, p1_d)
         c4_res = self._run_c4_path_filter(df_m1_eval, fp, atr_5m, int(cons3["dir"]))
 
+        p_guards = patch_res.get("self_guard") or {}
+        def _fmt_sg(lbl: str, g: Optional[Dict[str, Any]]) -> str:
+            if not g or not g.get("ready"):
+                return f"{lbl} —"
+            pct = int(round(float(g.get("hit_rate", 0.5)) * 100))
+            return f"{lbl} {pct}%{'⚠️VÉDVE' if g.get('blocked') else '✅'}"
+        sg_summary_1m = (
+            f"🛡️ +1p Őrszem: {_fmt_sg('LGBM', tcn_guards.get('+1m'))} | "
+            f"{_fmt_sg('SMC', smc_guards.get('+1m'))} | "
+            f"{_fmt_sg('Patch', p_guards.get('+1m'))}"
+        )
+        sg_summary_2m = (
+            f"+2p: {_fmt_sg('LGBM', tcn_guards.get('+2m'))} | "
+            f"{_fmt_sg('SMC', smc_guards.get('+2m'))} | "
+            f"{_fmt_sg('Patch', p_guards.get('+2m'))}"
+        )
+        self_guard_out = {
+            "window_n": SELF_GUARD_WINDOW,
+            "min_hit": SELF_GUARD_MIN_HIT,
+            "tcn": tcn_guards,
+            "smc": smc_guards,
+            "patch": p_guards,
+            "summary": f"{sg_summary_1m}  ·  {sg_summary_2m}",
+        }
+
         cg = evaluate_chop_gate(er_20, mfe5_atr, self.q_mfe_run, is_shock, float(spread_usd))
         tremor = compute_tremor_doji_snapshot(
             df_5m_eval,
@@ -1403,6 +1513,9 @@ class AcademyRadarEngine:
                 "mfe10_001_usd": mfe10_pts * LOT_SIZE,
             },
             "tcn": {
+                "model_engine": "lgbm_pro_v1",
+                "ts_short_p": round(float(core.get("p_ts_short", 0.5)), 4),
+                "ts_med_p": round(float(core.get("p_ts_med", 0.5)), 4),
                 "rows": tcn_rows,
                 "long_votes": tcn_long_votes,
                 "short_votes": tcn_short_votes,
@@ -1426,6 +1539,7 @@ class AcademyRadarEngine:
             "patch_itf": patch_res,
             "consensus_3way": cons3,
             "c4_path": c4_res,
+            "self_guard": self_guard_out,
             "chop_gate": {
                 "chop_blocked": cg.chop_blocked,
                 "ab_allowed": cg.ab_allowed,
@@ -1730,13 +1844,12 @@ HMM_GUIDE_HTML = """
 """
 
 TCN_GUIDE_HTML = """
-<h3 style='color:#00E5FF;'>TCN Időablakok (+1 → +10 perc)</h3>
-<p>Minden sor egy külön időablakra mutatja a <b>zöld (LONG)</b> és <b>piros (SHORT)</b> valószínűséget:</p>
+<h3 style='color:#00E5FF;'>LGBM-PRO Időablakok (+1 → +10 perc · 1m)</h3>
+<p>A régi TCN helyét az <b>LGBM-PRO</b> döntési-fa motor vette át, amely a <b>167,2M valós IC Markets tick vizsgán</b> a kauzális SMC-vel és a visszahúzásos (limit) belépéssel bizonyított:</p>
 <ul>
-<li><b>* csillag (TOP10 / TOP20):</b> csak akkor gyullad ki, ha a jelzés tényleg erősebb a megszokott zajnál.</li>
-<li><b>Rövid +1..3p erős, +7..10p kifullad:</b> gyors skalp, vedd ki a profitot időben!</li>
-<li><b>Végig zöld vagy végig piros ív:</b> valódi lendület, csúszó védelemmel érdemes futni hagyni.</li>
-<li><b>Visszahúzás (-0.25×ATR):</b> a vakteszten a piacra ugrás bukott, a 2 perces visszahúzás viszont minden idősíkon pluszos volt!</li>
+<li><b>60 megtartott skálafüggetlen mutató:</b> nincsenek nyers dollárárak, így $16k-tól $120k-ig ugyanazt a fizikát méri.</li>
+<li><b>Platt-kalibrált valószínűségek:</b> sima, megbízható zöld (LONG) és piros (SHORT) sávok + Trend-Scanning (TS Rövid / Közép) visszajelzés.</li>
+<li><b>Visszahúzásos belépés:</b> a vakteszten a piacra ugrás helyett a visszahúzásos belépés és az MFE lendület-szűrő hozta a stabil pluszt (<b>PF 1,14</b> 7,5 hónapon, <b>PF 1,84</b> vak novemberen).</li>
 </ul>
 """
 
@@ -1921,7 +2034,7 @@ class AcademyRadarWindow(QMainWindow):
         super().__init__()
         self.symbol = str(symbol or "BTCUSD").upper()
         self.device = device
-        self.setWindowTitle(f"📡 Wingman Academy Radar — {self.symbol} (HMM v2.1 · TCN v3 · SMC v1 · Patch-iTransf. · L2)")
+        self.setWindowTitle(f"📡 Wingman Academy Radar — {self.symbol} (HMM v2.1 · LGBM-PRO · SMC v1 · Patch-iTransf. · L2)")
         self.setMinimumSize(1180, 650)
         self.resize(1720, 820)
         self.setStyleSheet(BREEZE_DARK_QSS)
@@ -2038,7 +2151,7 @@ class AcademyRadarWindow(QMainWindow):
         )
         fv_l = QHBoxLayout(self.frame_veto)
         fv_l.setContentsMargins(8, 2, 8, 2)
-        self.lbl_veto = QLabel("⏳ Bemelegítés — új HMM v2.1 + TCN v3 + kauzális SMC modellek betöltése...")
+        self.lbl_veto = QLabel("⏳ Bemelegítés — új HMM v2.1 + LGBM-PRO + kauzális SMC modellek betöltése...")
         self.lbl_veto.setWordWrap(True)
         self.lbl_veto.setStyleSheet("color: #fde047; font-size: 11px; font-weight: bold; background: transparent;")
         fv_l.addWidget(self.lbl_veto)
@@ -2198,14 +2311,14 @@ class AcademyRadarWindow(QMainWindow):
         lay.setContentsMargins(4, 4, 4, 4)
         lay.setSpacing(5)
 
-        hdr = QLabel("⚡ <b>TCN v3 IDŐABLAKOK (+1 → +10 perc)</b>")
+        hdr = QLabel("⚡ <b>LGBM-PRO IDŐABLAKOK (+1 → +10 perc · 1m)</b>")
         hdr.setStyleSheet("color: #00E5FF; font-size: 12px;")
         lay.addWidget(hdr)
 
         self.rows_tcn: List[DualBarRow] = []
         for h_min in HORIZONS_ALL:
             star = "⭐" if h_min in (3, 5) else ""
-            rw = DualBarRow(f"+{h_min} perc{star}", f"ACADEMY-01 v3 TCN +{h_min} perc irány valószínűség", compact=True)
+            rw = DualBarRow(f"+{h_min} perc{star}", f"LGBM-PRO natív 1m +{h_min} perc kalibrált irány valószínűség", compact=True)
             self.rows_tcn.append(rw)
             lay.addWidget(rw)
 
@@ -2217,7 +2330,7 @@ class AcademyRadarWindow(QMainWindow):
         cfl.setContentsMargins(4, 2, 4, 2)
         cfl.setSpacing(2)
         c_top = QHBoxLayout()
-        c_top.addWidget(QLabel("<b>📈 TCN Görbe:</b>"))
+        c_top.addWidget(QLabel("<b>📈 LGBM-PRO Görbe:</b>"))
         self.lbl_tcn_votes = QLabel("0L | 0S")
         self.lbl_tcn_votes.setStyleSheet("color: #cbd5e1; font-size: 10px; font-family: monospace;")
         c_top.addStretch()
@@ -2228,7 +2341,7 @@ class AcademyRadarWindow(QMainWindow):
         self.bar_tcn_conf.setRange(0, 100)
         self.bar_tcn_conf.setFormat("Átlag LONG: 50% | SHORT: 50%")
         cfl.addWidget(self.bar_tcn_conf)
-        self.lbl_tcn_curve = QLabel("⚪ Várakozás az élő TCN ívre...")
+        self.lbl_tcn_curve = QLabel("⚪ Várakozás az élő LGBM-PRO ívre...")
         self.lbl_tcn_curve.setWordWrap(True)
         self.lbl_tcn_curve.setStyleSheet("color: #cbd5e1; font-size: 10px; font-weight: bold;")
         cfl.addWidget(self.lbl_tcn_curve)
@@ -2250,7 +2363,7 @@ class AcademyRadarWindow(QMainWindow):
 
         guide = QTextBrowser()
         guide.setHtml(TCN_GUIDE_HTML)
-        tabs.addTab(self._wrap_scroll(tab), "⚡ TCN (+1..10p)")
+        tabs.addTab(self._wrap_scroll(tab), "⚡ LGBM-PRO (+1..10p)")
         tabs.addTab(guide, "📖 Útmutató")
         return tabs
 
@@ -2292,7 +2405,7 @@ class AcademyRadarWindow(QMainWindow):
         sl.setContentsMargins(4, 2, 4, 2)
         sl.setSpacing(2)
         sh = QHBoxLayout()
-        sh.addWidget(QLabel("<b>🤝 TCN ↔ SMC Összhang:</b>"))
+        sh.addWidget(QLabel("<b>🤝 LGBM ↔ SMC Összhang:</b>"))
         self.lbl_sync_badge = QLabel("⚪ VÁRAKOZÁS")
         self.lbl_sync_badge.setStyleSheet(
             "background-color: #26292c; color: #cbd5e1; padding: 1px 6px; border-radius: 3px; "
@@ -2882,13 +2995,15 @@ class AcademyRadarWindow(QMainWindow):
         t_col = "#389b5c" if (t_lv > t_sv or t_pl_f >= 52.0) else ("#b84040" if (t_sv > t_lv or t_pl_f <= 48.0) else "#4a525d")
         t_val = max(55, int(round(t_pl_f))) if t_col == "#389b5c" else (max(55, int(round(100.0 - t_pl_f))) if t_col == "#b84040" else int(round(t_pl_f)))
         self.bar_tcn_conf.setValue(t_val)
-        self.bar_tcn_conf.setFormat(f"TCN ({t_lv}L | {t_sv}S | {t_hv}H) — L:{t_pl_f:.1f}% | S:{100.0 - t_pl_f:.1f}%")
+        self.bar_tcn_conf.setFormat(f"LGBM ({t_lv}L | {t_sv}S | {t_hv}H) — L:{t_pl_f:.1f}% | S:{100.0 - t_pl_f:.1f}%")
         self.bar_tcn_conf.setStyleSheet(
             f"QProgressBar {{ background-color: #131517; border: 1px solid {t_col}; border-radius: 3px; "
             f"text-align: center; color: #f8fafc; font-size: 9px; font-weight: bold; }} "
             f"QProgressBar::chunk {{ background-color: {t_col}; border-radius: 2px; }}"
         )
-        self.lbl_tcn_curve.setText(tcn["curve_text"])
+        ts_s_pct = float(tcn.get("ts_short_p", 0.5) or 0.5) * 100.0
+        ts_m_pct = float(tcn.get("ts_med_p", 0.5) or 0.5) * 100.0
+        self.lbl_tcn_curve.setText(f"{tcn['curve_text']}  ·  TS Röv:{ts_s_pct:.0f}% / Köz:{ts_m_pct:.0f}%")
         self.lbl_tcn_curve.setStyleSheet(f"color: {tcn['curve_col']}; font-size: 10px; font-weight: bold;")
 
         lv = res["levels"]
@@ -2932,11 +3047,11 @@ class AcademyRadarWindow(QMainWindow):
         if cons == "AGREE_BUY":
             self.lbl_sync_badge.setText("✅ EGYETÉRTÉS BUY")
             self.lbl_sync_badge.setStyleSheet("background-color:#14281b;color:#86efac;border:1px solid #389b5c;padding:1px 6px;border-radius:3px;font-size:9px;font-weight:bold;")
-            bot_badge, bot_qss = "🟢 TCN+SMC BUY", "background-color:#14281b;color:#86efac;border:1px solid #389b5c;padding:1px 8px;border-radius:3px;font-size:10px;font-weight:bold;"
+            bot_badge, bot_qss = "🟢 LGBM+SMC BUY", "background-color:#14281b;color:#86efac;border:1px solid #389b5c;padding:1px 8px;border-radius:3px;font-size:10px;font-weight:bold;"
         elif cons == "AGREE_SELL":
             self.lbl_sync_badge.setText("✅ EGYETÉRTÉS SELL")
             self.lbl_sync_badge.setStyleSheet("background-color:#2c1619;color:#fca5a5;border:1px solid #b84040;padding:1px 6px;border-radius:3px;font-size:9px;font-weight:bold;")
-            bot_badge, bot_qss = "🔴 TCN+SMC SELL", "background-color:#2c1619;color:#fca5a5;border:1px solid #b84040;padding:1px 8px;border-radius:3px;font-size:10px;font-weight:bold;"
+            bot_badge, bot_qss = "🔴 LGBM+SMC SELL", "background-color:#2c1619;color:#fca5a5;border:1px solid #b84040;padding:1px 8px;border-radius:3px;font-size:10px;font-weight:bold;"
         elif cons == "CONFLICT_VETO":
             self.lbl_sync_badge.setText("⚠️ ELLENTMONDÁS")
             self.lbl_sync_badge.setStyleSheet("background-color:#3a1a1a;color:#fde047;border:1px solid #b36224;padding:1px 6px;border-radius:3px;font-size:9px;font-weight:bold;")
@@ -3025,7 +3140,7 @@ class AcademyRadarWindow(QMainWindow):
             self.lbl_super3_badge.setText(c3_badge)
             self.lbl_super3_badge.setStyleSheet(c3_qss)
             self.lbl_super3_detail.setText(
-                f"TCN:{_dir_tag(int(cons3.get('t_dir', 0)))} | SMC:{_dir_tag(int(cons3.get('s_dir', 0)))} | Patch:{_dir_tag(int(cons3.get('p_dir', 0)))}\n{c3_desc}"
+                f"LGBM:{_dir_tag(int(cons3.get('t_dir', 0)))} | SMC:{_dir_tag(int(cons3.get('s_dir', 0)))} | Patch:{_dir_tag(int(cons3.get('p_dir', 0)))}\n{c3_desc}"
             )
 
         c4 = res.get("c4_path") or {}
@@ -3078,12 +3193,14 @@ class AcademyRadarWindow(QMainWindow):
         lt_onl = int(lt.get("online_cfr_samples", 0) or 0)
         lt_w = lt.get("online_cfr_weights") or []
         lt_w_txt = f"W/H/M/R={lt_w[0]:.2f}/{lt_w[1]:.2f}/{lt_w[2]:.2f}/{lt_w[3]:.2f}" if len(lt_w) == 4 else "—"
+        sg_txt = str((res.get("self_guard") or {}).get("summary", "") or "")
+        sg_line = f"<br>{sg_txt}" if sg_txt else ""
         self.txt_summary.setHtml(
-            f"<b>1. Összhang:</b> {bot_badge} | C4: <b>{c4_badge}</b> | TCN görbe: <span style='color:{tcn['curve_col']};'>{tcn['curve_text']}</span><br>"
+            f"<b>1. Összhang:</b> {bot_badge} | C4: <b>{c4_badge}</b> | LGBM görbe: <span style='color:{tcn['curve_col']};'>{tcn['curve_text']}</span><br>"
             f"<b>2. Élő 15s Taktika:</b> <b>{lt_lbl}</b> | Akció: <b>{lt_act}</b> (imp:{lt_imp:+.2f}) | Jelen CFR+ ({lt_onl} minta): <b>{lt_w_txt}</b><br>"
             f"<b>3. Wingman:</b> {wm_m} | Napi segéd: <b>${wm_pnl:+.2f}</b> ({wm_tr} kötés) | "
             f"Kézi (szent): <b>{self._manual_count} db</b> | Segéd: <b>{self._wing_count} db</b><br>"
-            f"<b>4. Hibrid Pajzs–Légzsák:</b> {hs_sum}"
+            f"<b>4. Hibrid Pajzs–Légzsák:</b> {hs_sum}{sg_line}"
         )
 
     def _refresh_external_state(self):

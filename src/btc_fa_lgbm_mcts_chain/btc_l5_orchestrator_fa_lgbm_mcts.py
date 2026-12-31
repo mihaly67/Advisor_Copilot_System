@@ -46,6 +46,13 @@ from btc_fa_lgbm_mcts_chain.btc_neural_ob_seq_net import (
     DEFAULT_OB_MODEL_PT,
     BtcOrderbookSeqEngine,
 )
+from btc_fa_lgbm_mcts_chain.btc_fortress_profiles import (
+    PokerMasterV2CouncilRunner,
+    PokerMasterV3CouncilRunner,
+    PokerMasterV5SniperRunner,
+    TqcFortressRunner,
+    resolve_fortress_plan,
+)
 
 DEFAULT_EXPERIENCE_JSONL = "/data/LGBM_copilot/state/btc_fa_lgbm_mcts_experience.jsonl"
 
@@ -364,6 +371,10 @@ class BtcFaLgbmMctsChain:
         if self.nn_ob_engine.loaded:
             self.nn_ob_engine.seed_from_jsonl(max_sec=360)
         self.nn_ob_use_in_decisions: bool = False  # 14.5h Multi-Day Blind OOS A/B Gate (v4.5a): B1 -$15.73/RAdj -0.55 vs B2 -$17.77/DD $21.91/RAdj -0.81 (49h TCN kept active in HUD)
+        self._fortress_tqc_runner = TqcFortressRunner()
+        self._fortress_pm2_runner = PokerMasterV2CouncilRunner()
+        self._fortress_pm3_runner = PokerMasterV3CouncilRunner()
+        self._fortress_pm5_runner = PokerMasterV5SniperRunner()
 
         self._step_buffer: Deque[Dict[str, Any]] = deque(maxlen=180)
         self._experience_cache: List[Dict[str, Any]] = self._load_experience_tail(max_rows=4096)
@@ -527,8 +538,10 @@ class BtcFaLgbmMctsChain:
         self._kentaur_active = sl_duelist_on
         wingman_mode = True if sl_duelist_on else (bool(getattr(cfg, "wingman_mode", True)) if cfg is not None else True)
         auto_allowed = False if sl_duelist_on else (bool(getattr(cfg, "btc_wingman_autonomous", True)) if cfg is not None else True)
-        max_pos_eff = min(10, max(1, int(getattr(cfg, "max_pos", 10) or 10))) if cfg is not None else 10
-        max_pend_eff = min(10, max(1, int(getattr(cfg, "max_pend", 10) or 10))) if cfg is not None else 10
+        _raw_mp = int(getattr(cfg, "max_pos", 0) or 0) if cfg is not None else 10
+        _raw_mpd = int(getattr(cfg, "max_pend", 0) or 0) if cfg is not None else 10
+        max_pos_eff = 999 if _raw_mp <= 0 else max(1, _raw_mp)
+        max_pend_eff = 999 if _raw_mpd <= 0 else max(1, _raw_mpd)
 
         # 0. NSA / SIGINT 10-szintű Order Book + globális futures felderítés (L1 előtt!)
         sigint = read_nsa_sigint_snapshot(max_age_s=6.0) if sigint is None else sigint
@@ -620,7 +633,104 @@ class BtcFaLgbmMctsChain:
             evacuate_bot_only=True,
             doctrine_pressure=doctrine_pressure,
             be_protected_n=len(self.unit_harvest.be_protected_tks),
+            cfg=cfg,
         )
+
+        # 3b. Lab M / Lab N / Lab O 3-Rétegű Erőd Profil (opcionális élő demo overlay; "normal" => 100% változatlan)
+        _stack_st = {
+            "capital_delta_usd": float(getattr(self.doctrine_tracker, "last_capital_delta", 0.0) or (float(account_equity or 0.0) - float(session_start_equity or account_equity or 0.0))),
+            "equity_peak": float(getattr(self.doctrine_tracker, "equity_peak", 0.0) or 0.0),
+            "account_equity": float(account_equity or 0.0),
+        }
+        fortress_plan = resolve_fortress_plan(
+            profile=getattr(cfg, "fortress_profile", "normal"),
+            intel=intel,
+            cfg=cfg,
+            tqc_runner=self._fortress_tqc_runner,
+            pm2_runner=self._fortress_pm2_runner,
+            pm3_runner=self._fortress_pm3_runner,
+            pm5_runner=self._fortress_pm5_runner,
+            stack_state=_stack_st,
+        )
+        mcts_plan["fortress"] = fortress_plan
+        if fortress_plan.get("active"):
+            # Clear legacy counter-trend passive LIMIT traps (fixes 04:50 trend-against SELL_LIMIT fill!)
+            mcts_plan["counter_traps"] = []
+            _pb_b = float(fortress_plan["pb_base_dist"])
+            _pb_s = float(fortress_plan["pb_step_dist"])
+            _pb_r = int(fortress_plan["pb_rings"])
+            _pb_lot = float(fortress_plan["pb_lot"])
+            _rg_d = float(fortress_plan["rg_dist"])
+            mcts_plan["pend_base_dist"] = _pb_b
+            mcts_plan["pend_step_dist"] = _pb_s
+            mcts_plan["rg_total_dist"] = _rg_d
+            if fortress_plan.get("sticky_pullback") and (not fortress_plan.get("extreme_shock")):
+                mcts_plan["cancel_same_pends"] = False
+            _f_dir = (
+                int(intel.pilot_dir)
+                if (intel.pilot_n > 0 and int(intel.pilot_dir or 0) != 0)
+                else (
+                    int(fortress_plan.get("tqc_attack_dir", 0) or 0)
+                    or int(cmd_out.get("cmd_dir", 0) or 0)
+                )
+            )
+            # Anti-knife-catch guard (autonomous only; manual pilot direction stays sacred!):
+            _side_str_f = "BUY" if _f_dir > 0 else ("SELL" if _f_dir < 0 else "")
+            _side_open_f = [p for p in intel.live_positions if p.get("type") == _side_str_f] if _side_str_f else []
+            _side_pl_f = float(intel.buy_pl if _f_dir > 0 else intel.sell_pl) if _f_dir != 0 else 0.0
+            _knife_block = bool(
+                intel.pilot_n == 0
+                and _f_dir != 0
+                and (
+                    (len(_side_open_f) >= 3 and _side_pl_f <= -1.50)
+                    or (float(intel.composite_score or 0.0) * _f_dir <= -0.20)
+                    or (
+                        self.unit_flank.last_hard_cut_dir != 0
+                        and (ts_now - float(self.unit_flank.last_hard_cut_ts)) < 75.0
+                        and _f_dir == int(self.unit_flank.last_hard_cut_dir)
+                    )
+                )
+            )
+            if _knife_block:
+                mcts_plan["same_traps"] = []
+            elif _f_dir != 0 and _pb_r > 0 and (intel.pilot_n + intel.bot_n) < max_pos_eff:
+                _f_kind = "BUY_LIMIT" if _f_dir > 0 else "SELL_LIMIT"
+                # Count ALL same-side LIMIT orders (incl. 0.03-0.05 Fortress lots!)
+                _cur_f_pends = sum(
+                    1
+                    for _o in intel.live_pendings
+                    if str(_o.get("order_kind", "")).upper() == _f_kind
+                )
+                _want_f = min(max_pend_eff, _pb_r)
+                _min_col_f = max(1.0, min(0.45 * _pb_s, max(1.0 * intel.spread, 2.0)))
+                _f_traps: List[tuple] = []
+                if _cur_f_pends < _want_f:
+                    for _k in range(_want_f):
+                        if _cur_f_pends + len(_f_traps) >= _want_f:
+                            break
+                        _dk = _pb_b + _k * _pb_s
+                        _px_k = round(
+                            (intel.bid - _dk) if _f_dir > 0 else (intel.ask + _dk), 2
+                        )
+                        _coll = any(
+                            abs(float(_o.get("price", 0.0) or 0.0) - _px_k) < _min_col_f
+                            for _o in intel.live_pendings
+                        ) or any(abs(float(_t[1]) - _px_k) < _min_col_f for _t in _f_traps)
+                        if not _coll:
+                            _f_traps.append((_f_kind, _px_k, round(_pb_lot, 2)))
+                mcts_plan["same_traps"] = _f_traps
+            if intel.pilot_n == 0 and abs(float(intel.buy_lots) - float(intel.sell_lots)) > 1e-6:
+                _net_imb = float(intel.buy_lots) - float(intel.sell_lots)
+                _rg_kind = "SELL_STOP" if _net_imb > 0.0 else "BUY_STOP"
+                _rg_px = round(
+                    (intel.bid - _rg_d) if _rg_kind == "SELL_STOP" else (intel.ask + _rg_d),
+                    2,
+                )
+                _lot_cap = max(float(intel.lot_unit), float(getattr(cfg, "lot_max", intel.lot_unit) or intel.lot_unit))
+                _rg_lot = round(max(float(intel.lot_unit), min(_lot_cap, abs(_net_imb))), 2)
+                mcts_plan["hedge_stop"] = (_rg_kind, _rg_px, _rg_lot)
+            if fortress_plan.get("tqc_harvest_signal") and intel.bot_n > 0 and float(intel.tot_pl) > 0.15:
+                mcts_plan["harvest_secure"] = True
 
         # 4. L4 Alárendelt Végrehajtó Egységek (L5 Csali + Bróker-SL Pajzs + BLITZ_RAID + HARD_COUNTER_CUT + Neurális OB gát) + Guard
         tagged_cmds: List[tuple] = []
@@ -631,6 +741,8 @@ class BtcFaLgbmMctsChain:
             self.unit_ambush.plan_commands(
                 intel, cmd_out, mcts_plan, cfg, ts_now, sigint=sigint,
                 be_protected_tks=self.unit_harvest.be_protected_tks,
+                last_hard_cut_ts=self.unit_flank.last_hard_cut_ts,
+                last_hard_cut_dir=self.unit_flank.last_hard_cut_dir,
             )
         )
         tagged_cmds.extend(
@@ -834,6 +946,7 @@ class BtcFaLgbmMctsChain:
                 "deception": dec_st,
             },
             "l4_bait": dict(self.unit_l5_bait.last_status),
+            "fortress": dict(fortress_plan),
             "doctrine": doctrine_tel,
             "nsa_sigint": sigint,
             "nn_ob": nn_ob,

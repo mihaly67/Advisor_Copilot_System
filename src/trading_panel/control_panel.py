@@ -1007,16 +1007,34 @@ class ControlPanel(QMainWindow):
         self._update_live_status()
 
     def _update_live_status(self):
-        """Live mode: connection status frissítés."""
+        """Live mode: connection status + CMD 5558 + MT5 rejection alert frissítés."""
         if not hasattr(self.data_gen, 'connection_status'):
             return
         status = self.data_gen.connection_status
         msg_count = self.data_gen.msg_count
-        if status == "LIVE":
-            self.statusBar().showMessage(
-                f"🟢 LIVE | msgs: {msg_count} | ZMQ 5557", 0)
+        alert = (
+            self.data_gen.get_mt5_trade_alert(max_age_sec=35.0)
+            if hasattr(self.data_gen, 'get_mt5_trade_alert')
+            else None
+        )
+        cmd_ok = getattr(self.data_gen, 'cmd_channel_ok', True)
+        sb = self.statusBar()
+        if alert:
+            reason = alert.get("reason", "Hiba")
+            mt5_time = alert.get("mt5_time", "")
+            sb.setStyleSheet("background-color: #7c2d12; color: #fef08a; font-weight: bold;")
+            sb.showMessage(
+                f"⚠️ MT5 ELUTASÍTOTTA: [{reason}] ({mt5_time}) | ZMQ 5557/5558", 0)
+        elif not cmd_ok:
+            sb.setStyleSheet("background-color: #7f1d1d; color: #fecaca; font-weight: bold;")
+            sb.showMessage("🔴 CMD 5558 HIBA — újracsatlakozás...", 0)
+        elif status == "LIVE":
+            sb.setStyleSheet("")
+            sb.showMessage(
+                f"🟢 LIVE | CMD 5558 OK | msgs: {msg_count}", 0)
         else:
-            self.statusBar().showMessage(
+            sb.setStyleSheet("background-color: #7f1d1d; color: #fecaca; font-weight: bold;")
+            sb.showMessage(
                 f"🔴 {status} | ZMQ 5557 disconnected", 0)
 
     def _set_stat(self, label, value_str, positive=None):

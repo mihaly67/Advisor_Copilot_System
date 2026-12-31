@@ -515,6 +515,32 @@ class SMCLiveTrader:
             logger.error(f"Failed to save state: {e}")
 
     def send_ea_command(self, cmd: str) -> bool:
+        if (not getattr(self, "_in_manual_close_cmd", False)) and bool(
+            getattr(self.copilot_cfg, "manual_exit_only", False)
+        ):
+            _op_me = str(cmd or "").split("|", 1)[0].strip().upper()
+            if _op_me in (
+                "CLOSE_POS",
+                "CEASE_FIRE",
+                "CLOSE_PROFIT",
+                "CLOSE_LOSSES",
+                "CLOSE_PROFIT_BUY",
+                "CLOSE_PROFIT_SELL",
+                "CLOSE_LOSS_BUY",
+                "CLOSE_LOSS_SELL",
+                "MODIFY_POS_SL",
+                "MODIFY_POS_TP",
+            ):
+                _now_me = time.time()
+                if (
+                    _now_me
+                    - float(getattr(self, "_last_manual_exit_block_log_ts", 0.0) or 0.0)
+                ) >= 10.0:
+                    self._last_manual_exit_block_log_ts = _now_me
+                    logger.info(
+                        f"✋ [CSAK PILÓTA ZÁR] Automata parancs blokkolva: {cmd}"
+                    )
+                return False
         if not self.push_sock:
             return False
         try:
@@ -542,11 +568,13 @@ class SMCLiveTrader:
                     ("BUY_LIMIT|", "SELL_LIMIT|", "BUY_STOP|", "SELL_STOP|")
                 )
                 if _is_btc_chain_cmd:
-                    _max_pos_lim = min(
-                        24, max(1, int(getattr(self.copilot_cfg, "max_pos", 10) or 10))
+                    from copilot_config import resolve_free_cap
+
+                    _max_pos_lim = resolve_free_cap(
+                        getattr(self.copilot_cfg, "max_pos", 0), 0
                     )
-                    _max_pend_lim = min(
-                        24, max(1, int(getattr(self.copilot_cfg, "max_pend", 10) or 10))
+                    _max_pend_lim = resolve_free_cap(
+                        getattr(self.copilot_cfg, "max_pend", 0), 0
                     )
                     if _is_pend_cmd:
                         _is_flank_stop_cmd = cmd.startswith(("BUY_STOP|", "SELL_STOP|"))
@@ -964,6 +992,22 @@ class SMCLiveTrader:
         self.active_position = None
         self._save_state()
 
+    def _eff_max_pos(self) -> int:
+        raw = getattr(self.copilot_cfg, "max_pos", 0)
+        try:
+            v = 0 if raw is None else int(raw)
+        except (TypeError, ValueError):
+            v = 0
+        return 999 if v <= 0 else max(1, v)
+
+    def _eff_max_pend(self) -> int:
+        raw = getattr(self.copilot_cfg, "max_pend", 0)
+        try:
+            v = 0 if raw is None else int(raw)
+        except (TypeError, ValueError):
+            v = 0
+        return 999 if v <= 0 else max(1, v)
+
     def _arm_post_close_pending_shield(self, closed_type: str, now_ts: float):
         """Profitos zárás után azonnali ellentétes pending védőfalat rak le,
         hogy ha az algo a zárásra hirtelen kilő, elkapja a mozgást (max_pos korláttal!)."""
@@ -971,7 +1015,7 @@ class SMCLiveTrader:
             return
         if (
             self.open_positions_count + self.pending_orders_count
-            >= self.copilot_cfg.max_pos + 2
+            >= self._eff_max_pos() + self._eff_max_pend()
         ):
             return
         self._last_shield_ts = now_ts
@@ -1489,15 +1533,11 @@ class SMCLiveTrader:
         sess_reg = self._get_session_regime()
         if sess_reg["regime"] == "DEAD_SESSION" or sess_reg["is_tight_box"]:
             min_floor = 0.50 if is_micro else 0.90
-        raw_tp = base_tp * arm_mult * win_mult * trend_mult * sess_reg["tp_mult"]
-        if sess_reg["tp_cap"] is not None:
-            raw_tp = min(raw_tp, sess_reg["tp_cap"])
-        new_tp = round(max(min_floor, min(cfg_tp, raw_tp)), 2)
-        if getattr(self, "_gym_tp_cap", None) is not None:
-            new_tp = round(max(min_floor, min(new_tp, float(self._gym_tp_cap))), 2)
-        if abs(new_tp - self.effective_basket_tp) >= 0.15:
+        # Felhasználói Kosár TP ($) SZÓ SZERINT érvényesül — soha nem írjuk felül felfelé (pl. $1.00 -> $2.50)!
+        new_tp = round(cfg_tp, 2)
+        if abs(new_tp - self.effective_basket_tp) >= 0.05:
             logger.info(
-                f"🎯 [DINAMIKUS TP] Kosár TP: ${self.effective_basket_tp:.2f} ➔ ${new_tp:.2f} | "
+                f"🎯 [KOSÁR TP] Panel célár aktív: ${self.effective_basket_tp:.2f} ➔ ${new_tp:.2f} | "
                 f"Időzóna: {sess_reg['regime']} (Box:{sess_reg['box_range']:.2f}$) | "
                 f"Egyedi TP: ${ind_tp:.2f} | Session P&L: ${self.session_pl:+.2f} ({self.session_pl_trend})"
             )
@@ -1646,6 +1686,8 @@ class SMCLiveTrader:
 
     def _trigger_arena_loss_reset(self, now_ts: float) -> bool:
         """Ha a bot pozícióinak lebegője eléri az arena_reset_loss küszöböt (pl. -$10), csak a bot köreit zárja (kézi pozíciókat békén hagyja!)."""
+        if bool(getattr(self.copilot_cfg, "manual_exit_only", False)):
+            return False
         reset_lim = float(getattr(self.copilot_cfg, "arena_reset_loss", 0.0))
         if not (
             reset_lim < 0
@@ -1673,25 +1715,20 @@ class SMCLiveTrader:
                 return False
 
         self._last_basket_close_ts = now_ts
+        self._pending_sweep_until_ts = max(
+            float(getattr(self, "_pending_sweep_until_ts", 0.0) or 0.0), now_ts + 20.0
+        )
         if manual_pos:
-            _bot_pend_s = getattr(self, "_copilot_pending_tickets", set())
-            for _po_r in self.live_pendings:
-                _ptk_r = int(_po_r.get("ticket", 0))
-                if _ptk_r in _bot_pend_s:
-                    self.send_ea_command(f"CANCEL|{_ptk_r}")
-                    time.sleep(0.03)
+            self._cancel_all_live_pendings("ARENA_SL_RESET")
+            time.sleep(0.01)
             for _bp_r in bot_pos:
                 self.send_ea_command(f"CLOSE_POS|{int(_bp_r['ticket'])}")
-                time.sleep(0.03)
+                time.sleep(0.02)
         else:
-            for cmd in (
-                "CEASE_FIRE",
-                "CLOSE_PENDINGS",
-                "CLOSE_PROFIT",
-                "CLOSE_LOSSES",
-            ):
-                self.send_ea_command(cmd)
-                time.sleep(0.04)
+            # 0 ms késleltetés: CEASE_FIRE először, majd maradék pendingek törlése!
+            self.send_ea_command("CEASE_FIRE")
+            time.sleep(0.01)
+            self._cancel_all_live_pendings("ARENA_SL_RESET")
 
         sl_pen = min(30.0, abs(loss_snap) * 3.2 + 0.75 * (abs(loss_snap) ** 1.4))
         self._pending_extra_reward -= sl_pen
@@ -1850,7 +1887,7 @@ class SMCLiveTrader:
         """Megtervezi a következő támogatott pending fokot (akár 10 saját pending: 1 kitörő STOP + lépcsős visszahúzó LIMIT-ek)."""
         if off_dir == 0 or len(self.live_pendings) >= max_tot_pends:
             return None
-        max_own = 10 if pursuit_ok else (5 if off_side_pl >= 0.25 else 2)
+        max_own = self._eff_max_pend() if pursuit_ok else (max(5, self._eff_max_pend()) if off_side_pl >= 0.25 else 2)
         sup_k = "BUY_LIMIT" if off_dir == 1 else "SELL_LIMIT"
         brk_k = "BUY_STOP" if off_dir == 1 else "SELL_STOP"
         own_off = [o for o in own_pend_list if o.get("order_kind") in (sup_k, brk_k)]
@@ -1949,10 +1986,7 @@ class SMCLiveTrader:
         if opp_open > 0:
             return ""
 
-        max_pos_cap = min(
-            max(2, int(getattr(self.copilot_cfg, "max_pos", 10) or 10)),
-            int(getattr(self, "_auto_max_pos", 10) or 10),
-        )
+        max_pos_cap = self._eff_max_pos()
         if (len(self.live_positions) - 1) >= max_pos_cap:
             return ""
 
@@ -2047,7 +2081,7 @@ class SMCLiveTrader:
                 lim_k = "BUY_LIMIT" if opp_dir == 1 else "SELL_LIMIT"
                 lim_px = round((bid - d_lim) if opp_dir == 1 else (ask + d_lim), dec_d)
                 lim_sent = False
-                if len(self.live_pendings) < 10 and (not _collides(lim_px)):
+                if len(self.live_pendings) < self._eff_max_pend() and (not _collides(lim_px)):
                     lim_sent = self.send_ea_command(
                         f"{lim_k}|{lim_px:.{dec_d}f}|{lot_ca:.2f}"
                     )
@@ -2077,10 +2111,10 @@ class SMCLiveTrader:
         d_lim = max(0.85 * px_s, min(1.40 * px_s, 0.75 * atr_w))
         lim_k = "BUY_LIMIT" if opp_dir == 1 else "SELL_LIMIT"
         lim_px = round((bid - d_lim) if opp_dir == 1 else (ask + d_lim), dec_d)
-        if len(self.live_pendings) < 10 and (not _collides(lim_px)):
+        if len(self.live_pendings) < self._eff_max_pend() and (not _collides(lim_px)):
             if self.send_ea_command(f"{lim_k}|{lim_px:.{dec_d}f}|{lot_ca:.2f}"):
                 sent_trap.append(lim_k)
-        if (not mfi_exhausted) and len(self.live_pendings) + len(sent_trap) < 10:
+        if (not mfi_exhausted) and len(self.live_pendings) + len(sent_trap) < self._eff_max_pend():
             d_stp = max(0.85 * px_s, min(1.40 * px_s, 0.70 * atr_w))
             stp_k = "BUY_STOP" if opp_dir == 1 else "SELL_STOP"
             stp_px = round((ask + d_stp) if opp_dir == 1 else (bid - d_stp), dec_d)
@@ -2168,58 +2202,96 @@ class SMCLiveTrader:
             return "BEARISH", min(1.0, abs(score) / 2.5)
         return "NEUTRAL", 0.0
 
+    def _cancel_all_live_pendings(self, reason: str = "") -> int:
+        """Törli az ÖSSZES függő pendinget a szimbólumon (bot + kézi is, whitelist nélkül!)."""
+        self.send_ea_command("CLOSE_PENDINGS")
+        time.sleep(0.005)
+        sent_tix = set()
+        for o in list(getattr(self, "live_pendings", None) or []):
+            try:
+                tk = int(o.get("ticket", 0) or 0)
+            except Exception:
+                continue
+            if tk <= 0 or tk in sent_tix:
+                continue
+            self.send_ea_command(f"CANCEL|{tk}")
+            sent_tix.add(tk)
+            time.sleep(0.005)
+        pend_wl = getattr(self, "_copilot_pending_tickets", None)
+        if pend_wl is not None:
+            for tk_raw in list(pend_wl):
+                try:
+                    tk = int(tk_raw or 0)
+                except Exception:
+                    continue
+                if tk <= 0 or tk in sent_tix:
+                    continue
+                self.send_ea_command(f"CANCEL|{tk}")
+                sent_tix.add(tk)
+                time.sleep(0.005)
+            if hasattr(pend_wl, "clear"):
+                pend_wl.clear()
+        covered = max(len(sent_tix), int(getattr(self, "pending_orders_count", 0) or 0))
+        if covered > 0 and reason:
+            logger.info(
+                f"🧹 [ÖSSZES PENDING TÖRLÉS:{reason}] {self.symbol}: {covered} pending "
+                f"(CLOSE_PENDINGS + {len(sent_tix)}x CANCEL|<ticket>)"
+            )
+        return covered
+
+    def _sweep_pendings_after_close(self, prev_open_pos_cnt: int, now_ts: float) -> bool:
+        """Zárás után (0 nyitott pozíció mellett) 15s ablakban ismételve törli az ÖSSZES bent maradt pendinget."""
+        if not bool(getattr(self.copilot_cfg, "trading_enabled", False)):
+            return False
+        if int(getattr(self, "open_positions_count", 0) or 0) != 0:
+            return False
+        if int(prev_open_pos_cnt or 0) > 0:
+            self._last_flat_transition_ts = now_ts
+            self._pending_sweep_until_ts = max(
+                float(getattr(self, "_pending_sweep_until_ts", 0.0) or 0.0),
+                now_ts + 20.0,
+            )
+        n_pend = max(
+            int(getattr(self, "pending_orders_count", 0) or 0),
+            len(getattr(self, "live_pendings", None) or []),
+            len(getattr(self, "_copilot_pending_tickets", None) or []),
+        )
+        if n_pend <= 0:
+            self._pending_sweep_until_ts = 0.0
+            return False
+        last_sweep = float(getattr(self, "_last_post_close_pend_sweep_ts", 0.0) or 0.0)
+        if (now_ts - last_sweep) < 2.5:
+            return False
+        last_basket = float(getattr(self, "_last_basket_close_ts", 0.0) or 0.0)
+        last_ind = float(getattr(self, "_last_bot_close_pos_ts", 0.0) or 0.0)
+        sweep_until = float(getattr(self, "_pending_sweep_until_ts", 0.0) or 0.0)
+        if not (
+            int(prev_open_pos_cnt or 0) > 0
+            or now_ts <= sweep_until
+            or (now_ts - last_basket) < 15.0
+            or (now_ts - last_ind) < 15.0
+        ):
+            return False
+        self._last_post_close_pend_sweep_ts = now_ts
+        covered = self._cancel_all_live_pendings("POST_CLOSE_SWEEP")
+        logger.info(
+            f"🧹 [ZÁRÁS UTÁNI PENDING TÖRLÉS] {self.symbol}: 0 nyitott pozíció → {covered} pending törlés kiküldve"
+        )
+        return True
+
     def _close_basket_orders_safe(
         self, _duelist_ready: bool, keep_counter_pends: bool = False, win_dir: int = 0
     ):
-        """Lezárja az aktív pozíciókat és a bot saját pendingjeit; nyertes kosárzáráskor az ellenoldali csapda-pendingeket megtartja!"""
-        _bot_tix_close = getattr(self, "_copilot_pending_tickets", set())
-        _wing_on_cb = bool(getattr(self.copilot_cfg, "wingman_mode", True))
-        _has_manual_pend = any(
-            int(o.get("ticket", 0)) not in _bot_tix_close
-            for o in (self.live_pendings or [])
+        """Azonnal (0 ms késleltetéssel) CEASE_FIRE-t küld, majd törli az ÖSSZES maradék pendinget."""
+        self._pending_sweep_until_ts = max(
+            float(getattr(self, "_pending_sweep_until_ts", 0.0) or 0.0),
+            time.time() + 15.0,
         )
-        _counter_kind = (
-            "SELL_LIMIT" if win_dir > 0 else ("BUY_LIMIT" if win_dir < 0 else "")
-        )
-        _has_keep_pends = bool(
-            keep_counter_pends
-            and _counter_kind
-            and any(
-                float(o.get("lot", 0.01) or 0.01) < 0.029
-                and o.get("order_kind") == _counter_kind
-                for o in (self.live_pendings or [])
-            )
-        )
-        if (
-            self.strategy_mode == "as_bait"
-            and _duelist_ready
-            and (_has_manual_pend or _has_keep_pends)
-        ):
-            _kept_cnt = 0
-            for o in list(self.live_pendings or []):
-                otk = int(o.get("ticket", 0))
-                oknd = str(o.get("order_kind", ""))
-                olot = float(o.get("lot", 0.01) or 0.01)
-                if (
-                    olot < 0.029
-                    and keep_counter_pends
-                    and oknd == _counter_kind
-                    and _kept_cnt < 2
-                ):
-                    _kept_cnt += 1
-                    continue
-                if ((not _wing_on_cb) and (not _has_manual_pend)) or (
-                    otk in _bot_tix_close
-                ):
-                    self.send_ea_command(f"CANCEL|{otk}")
-                    time.sleep(0.03)
-            for cmd in ("CLOSE_PROFIT", "CLOSE_LOSSES"):
-                self.send_ea_command(cmd)
-                time.sleep(0.04)
-        else:
-            for cmd in ("CEASE_FIRE", "CLOSE_PENDINGS", "CLOSE_PROFIT", "CLOSE_LOSSES"):
-                self.send_ea_command(cmd)
-                time.sleep(0.04)
+        # 0 ms késleltetés: CEASE_FIRE azonnal ELSŐKÉNT megy ki (nem vár 17x CANCEL-re!),
+        # és nincs duplikált CLOSE_PROFIT/CLOSE_LOSSES utána!
+        self.send_ea_command("CEASE_FIRE")
+        time.sleep(0.01)
+        self._cancel_all_live_pendings("BASKET_CLOSE")
 
     @staticmethod
     def _compute_btc_tiered_trail_floor(
@@ -2330,7 +2402,9 @@ class SMCLiveTrader:
                 float(self.total_pos_profit),
             )
 
-        # Emberi felügyelet: ha az Auto Kosárzárás KI van kapcsolva a panelen, NEM zár profitra magától!
+        # Emberi felügyelet: Csak Pilóta Zár (NO-CLOSE + NO-SL) vagy Auto Kosárzárás KI -> soha nem zár magától!
+        if bool(getattr(self.copilot_cfg, "manual_exit_only", False)):
+            return False
         if not bool(getattr(self.copilot_cfg, "auto_basket_close", True)):
             if self.open_positions_count > 0 and self.total_pos_profit > 0.0:
                 self._basket_trail_peak = max(
@@ -2339,13 +2413,11 @@ class SMCLiveTrader:
                 )
             return False
 
-        basket_target = (
-            self.effective_basket_tp if self.copilot_cfg.basket_tp > 0 else 999999.0
-        )
+        _user_basket_tp = float(getattr(self.copilot_cfg, "basket_tp", 0.0) or 0.0)
+        _explicit_user_tp = _user_basket_tp > 0.0
+        basket_target = round(_user_basket_tp, 2) if _explicit_user_tp else 999999.0
         if basket_target <= 0 or basket_target >= 900000.0:
             return False
-        if _btc_chain_tp:
-            basket_target = max(0.25, basket_target)
 
         _duelist = getattr(self, "tactical_duelist", None)
         _btc_mode_tp = bool(getattr(self.copilot_cfg, "use_btc_model", False))
@@ -2412,7 +2484,8 @@ class SMCLiveTrader:
         else:
             _btc_trail_arm_thr = 3.00
         _btc_stalemate_tp_mode = bool(
-            _btc_chain_tp
+            (not _explicit_user_tp)
+            and _btc_chain_tp
             and 1 <= self.open_positions_count <= 2
             and (not _has_manual_pos)
             and _blitz_tr_b == 0
@@ -2421,19 +2494,20 @@ class SMCLiveTrader:
             and (_stale_sec_b >= 90.0 or (_atr_b <= 28.0 and oldest_age >= 90.0))
             and self.spread <= max(25.0, 0.55 * max(15.0, _atr_b))
         )
-        if _btc_stalemate_tp_mode:
-            basket_target = min(basket_target, 0.50)
-        elif _btc_chain_tp:
-            if _has_manual_pos:
-                basket_target = _btc_trail_arm_thr
-            else:
-                basket_target = (
-                    max(_btc_trail_arm_thr, min(basket_target, _btc_trail_arm_thr))
-                    if _net_lots_b > 0.035
-                    else min(basket_target, 3.00)
-                )
-            if self.total_pos_profit >= _btc_trail_arm_thr:
-                basket_target = min(basket_target, _btc_trail_arm_thr)
+        if not _explicit_user_tp:
+            if _btc_stalemate_tp_mode:
+                basket_target = min(basket_target, 0.50)
+            elif _btc_chain_tp:
+                if _has_manual_pos:
+                    basket_target = _btc_trail_arm_thr
+                else:
+                    basket_target = (
+                        max(_btc_trail_arm_thr, min(basket_target, _btc_trail_arm_thr))
+                        if _net_lots_b > 0.035
+                        else min(basket_target, 3.00)
+                    )
+                if self.total_pos_profit >= _btc_trail_arm_thr:
+                    basket_target = min(basket_target, _btc_trail_arm_thr)
 
         # BTC Fa-LGBM+MCTS: vesztes kosárból visszapattanva minimális veszteséggel menthető zárás (+ bid/ask glitch-védelem)
         _px_mult_b = (
@@ -2505,7 +2579,7 @@ class SMCLiveTrader:
                 or bool(_duelist.last_decision.get("all_aligned", False))
             )
         )
-        if self.strategy_mode == "as_bait" and _duelist_ready:
+        if (not _explicit_user_tp) and self.strategy_mode == "as_bait" and _duelist_ready:
             _tot_lots_wave = max(
                 0.01, sum(float(p.get("lot", 0.01)) for p in self.live_positions)
             )
@@ -2514,7 +2588,7 @@ class SMCLiveTrader:
             _wave_floor = _base_wave_mult * _lot_scale_wave
             basket_target = max(basket_target, _wave_floor)
 
-        if _btc_chain_tp and (not _btc_stalemate_tp_mode):
+        if (not _explicit_user_tp) and _btc_chain_tp and (not _btc_stalemate_tp_mode):
             _atr_b_tp = float(
                 (
                     (getattr(self, "_last_btc_chain_telemetry", None) or {}).get("l1")
@@ -2945,9 +3019,13 @@ class SMCLiveTrader:
             )
         else:
             if (
-                (self.total_pos_profit >= basket_target and aligned_trend)
-                or (_btc_chain_tp and self.total_pos_profit >= _btc_trail_arm_thr)
-            ) and self.total_pos_profit < runner_cap:
+                (not _explicit_user_tp)
+                and (
+                    (self.total_pos_profit >= basket_target and aligned_trend)
+                    or (_btc_chain_tp and self.total_pos_profit >= _btc_trail_arm_thr)
+                )
+                and self.total_pos_profit < runner_cap
+            ):
                 self._basket_trail_active = True
                 self._basket_trail_peak = self.total_pos_profit
                 self._basket_trail_start_ts = now_ts
@@ -2999,15 +3077,20 @@ class SMCLiveTrader:
             _btc_chain_tp
             and _has_manual_pos
             and bool(getattr(self.copilot_cfg, "wingman_mode", True))
-            and (_btc_min_loss_exit or max(closed_pl_snap, trail_peak_snap) < 3.00)
+            and (
+                _btc_min_loss_exit
+                or ((not _explicit_user_tp) and max(closed_pl_snap, trail_peak_snap) < 3.00)
+            )
         ):
-            # Kézi pilóta pozíciók megóvása minimális veszteségű vagy bot-zárásnál (CEASE_FIRE TILOS, mert mindent zár az MT5-ben!)
-            _bot_p_tix = getattr(self, "_copilot_pending_tickets", set())
-            for o in list(self.live_pendings or []):
-                otk = int(o.get("ticket", 0))
-                if otk in _bot_p_tix:
-                    self.send_ea_command(f"CANCEL|{otk}")
-                    time.sleep(0.03)
+            # Kézi nyitott pozíciók megóvása, de az összes függő pending törlése elsőként (whitelist nélkül!)
+            self._pending_sweep_until_ts = max(
+                float(getattr(self, "_pending_sweep_until_ts", 0.0) or 0.0),
+                now_ts + 15.0,
+            )
+            self._cancel_all_live_pendings(
+                "WINGMAN_LOSS_CLOSE" if _btc_min_loss_exit else "WINGMAN_CLOSE"
+            )
+            time.sleep(0.04)
             for _bp_c in list(self.live_positions or []):
                 if int(_bp_c.get("ticket", 0)) in _bot_tix_chk:
                     self.send_ea_command(f"CLOSE_POS|{int(_bp_c['ticket'])}")
@@ -3197,7 +3280,7 @@ class SMCLiveTrader:
                 self._auto_max_pos = max(
                     4,
                     min(
-                        int(self.copilot_cfg.max_pos),
+                        self._eff_max_pos(),
                         int(d.get("max_pos", self._auto_max_pos)),
                     ),
                 )
@@ -3236,7 +3319,7 @@ class SMCLiveTrader:
     def _update_auto_sizing_on_close(self, n_pos: int, closed_pl: float, now_ts: float):
         """Ön-szabályozó tanulás: pozíciószám, gyűrűszám és elhelyezési távolság finomhangolása."""
         self._last_idle_sizing_ts = now_ts
-        cfg_mp = max(4, int(getattr(self.copilot_cfg, "max_pos", 12) or 12))
+        cfg_mp = max(4, self._eff_max_pos())
         cfg_rg = max(2, int(getattr(self.copilot_cfg, "pend_rings", 6) or 6))
         if n_pos > cfg_mp or closed_pl < 0.0:
             self._auto_max_pos = max(min(5, cfg_mp), self._auto_max_pos - 1)
@@ -3248,7 +3331,7 @@ class SMCLiveTrader:
             )
         elif closed_pl >= 0.80:
             self._auto_dist_mult = round(max(0.80, self._auto_dist_mult * 0.96), 2)
-            if self._auto_max_pos < min(cfg_mp, 12):
+            if self._auto_max_pos < cfg_mp:
                 self._auto_max_pos += 1
             logger.info(
                 f"🎯 [AUTO-SIZING] Tiszta profit ({n_pos} poz, +${closed_pl:.2f}) "
@@ -3320,7 +3403,11 @@ class SMCLiveTrader:
                 )
                 _man_cnt = int(self.open_positions_count)
                 _now_mc = time.time()
-                self._close_basket_orders_safe(self._is_duelist_sole_ctrl())
+                self._in_manual_close_cmd = True
+                try:
+                    self._close_basket_orders_safe(self._is_duelist_sole_ctrl())
+                finally:
+                    self._in_manual_close_cmd = False
                 self.grid55_deployed = False
                 self.realized_grid_bank = 0.0
                 self._basket_trail_active = False
@@ -4130,11 +4217,15 @@ class SMCLiveTrader:
 
             self._known_pos_tix = set(active_tix)
             self.live_positions = parsed_pos
+            _prev_open_pos_cnt = int(getattr(self, "open_positions_count", 0) or 0)
             self.open_positions_count = len(parsed_pos)
             self.total_pos_profit = total_mt5_pl
             self._save_bot_tickets()
         elif "positions" in data:
+            _prev_open_pos_cnt = int(getattr(self, "open_positions_count", 0) or 0)
             self.open_positions_count = len(data.get("positions", []))
+        else:
+            _prev_open_pos_cnt = int(getattr(self, "open_positions_count", 0) or 0)
 
         _skip_empty_pend_glitch = False
         if "pending_tickets" in data:
@@ -4186,6 +4277,8 @@ class SMCLiveTrader:
             p_orders = data.get("pending_orders", [])
             self.pending_orders_count = len(p_orders)
             self.bulldozer.update_pending_tracking(p_orders)
+
+        self._sweep_pendings_after_close(_prev_open_pos_cnt, now_ts_pos)
 
         if "balance" in data:
             self.account_balance = float(data.get("balance", 0.0))
@@ -4896,7 +4989,7 @@ class SMCLiveTrader:
                                     sens_dist_mult=float(
                                         self._last_meta_pb.get("sens_dist_mult", 1.0)
                                     ),
-                                    max_pend_slots=10,
+                                    max_pend_slots=self._eff_max_pend(),
                                     n_same_pends=_n_same_p_sm,
                                     n_rollouts=128,
                                     rally_score=float(
@@ -5089,6 +5182,9 @@ class SMCLiveTrader:
                         _since_ind_close = now_ts - float(
                             getattr(self, "_last_bot_close_pos_ts", 0.0) or 0.0
                         )
+                        _since_flat_close = now_ts - float(
+                            getattr(self, "_last_flat_transition_ts", 0.0) or 0.0
+                        )
                         _u_flank_cd = getattr(
                             getattr(self, "btc_fa_lgbm_mcts_chain", None),
                             "unit_flank",
@@ -5114,14 +5210,19 @@ class SMCLiveTrader:
                             )
                             else ""
                         )
-                        if _since_bc_close < 25.0 or _since_ind_close < 20.0:
+                        if (
+                            _since_bc_close < 25.0
+                            or _since_ind_close < 20.0
+                            or _since_flat_close < 12.0
+                        ):
                             _n_pre_cd = len(bait_cmds)
                             bait_cmds = [
                                 _c
                                 for _c in bait_cmds
                                 if not (
                                     (
-                                        str(_c).startswith(
+                                        (_since_bc_close < 25.0 or _since_ind_close < 20.0)
+                                        and str(_c).startswith(
                                             ("MARKET_BUY|", "MARKET_SELL|")
                                         )
                                         and not (
@@ -5130,7 +5231,28 @@ class SMCLiveTrader:
                                         )
                                     )
                                     or (
-                                        _since_bc_close < 5.0
+                                        (
+                                            _since_bc_close < 15.0
+                                            or _since_flat_close < 12.0
+                                            or (
+                                                now_ts
+                                                < float(
+                                                    getattr(
+                                                        self,
+                                                        "_pending_sweep_until_ts",
+                                                        0.0,
+                                                    )
+                                                    or 0.0
+                                                )
+                                                and int(
+                                                    getattr(
+                                                        self, "pending_orders_count", 0
+                                                    )
+                                                    or 0
+                                                )
+                                                > 0
+                                            )
+                                        )
                                         and str(_c).startswith(
                                             (
                                                 "BUY_LIMIT|",
